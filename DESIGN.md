@@ -263,6 +263,16 @@ CI runs the release and sanitizer builds on x86-64, plus `clang-format` and
 `clang-tidy`. ARM64 is covered by the dev container locally; GitHub's ARM64
 runners are free only for public repositories.
 
+**The dev container runs as root and CI does not**, and that difference has
+already caught one bug. The `chmod` fixture sets mode `000` on a test file, and
+the harness then read that file back to see whether it had changed. Root
+ignores file permissions, so the read succeeded locally and the test passed; as
+an ordinary user the read failed, and under `set -e` the harness died before
+checking anything. Tripwire itself was right in both cases — it flagged the
+`chmod` — but the test only proved it on one of them. Anything in a fixture
+that depends on being privileged is suspect for the same reason, which is the
+main thing the x86-64 CI job buys beyond architecture coverage.
+
 ## Evaluation methodology
 
 Three detectors, chosen to be different in kind rather than to be beaten:

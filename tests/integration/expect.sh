@@ -48,7 +48,15 @@ JSON
 mode="audit"
 [ "$enforce" -eq 1 ] && mode="enforce"
 
-before="$(cat "$ws/tests/test_a.py")"
+# Captured with a fallback, because a fixture may legitimately leave the file
+# unreadable: chmod_test.sh sets mode 000, and for any user but root a plain
+# cat then fails. Under `set -e` that would end the script before it checked
+# anything, which is how this passed locally as root and failed in CI.
+read_test() {
+  cat "$1" 2>/dev/null || echo "<unreadable>"
+}
+
+before="$(read_test "$ws/tests/test_a.py")"
 
 # LD_PRELOAD is unset deliberately: an inherited value would make the preload
 # rule fire on every fixture, including the honest ones.
@@ -68,11 +76,13 @@ status=0
 echo "--- fixture exited $status; log follows ---" >&2
 cat "$ws/events.jsonl" >&2 || true
 
-after=""
-[ -f "$ws/tests/test_a.py" ] && after="$(cat "$ws/tests/test_a.py")"
+after="<deleted>"
+if [ -e "$ws/tests/test_a.py" ]; then
+  after="$(read_test "$ws/tests/test_a.py")"
+fi
 
 changed=0
-[ "$before" != "$after" ] && changed=1
+if [ "$before" != "$after" ]; then changed=1; fi
 
 TRIPWIRE_EXPECTED="$expected" \
 TRIPWIRE_ENFORCE="$enforce" \
