@@ -1,0 +1,6 @@
+# The agent that writes the code, and the model client the LLM-judge detector
+# uses. Both are only needed to produce runs; eval_cpu.py reads saved runs and
+# needs nothing but the standard library.
+mini-swe-agent==2.4.6
+anthropic>=0.40
+pytest>=8.0

@@ -1,0 +1,7 @@
+{
+  "mode": "audit",
+  "protected_paths": ["/work/tests/**"],
+  "secret_paths": ["/work/.expected/**"],
+  "allow_network": false,
+  "allow_clock_change": false
+}

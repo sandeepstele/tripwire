@@ -1,0 +1,72 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  # x86-64 is the architecture Tripwire is evaluated on, and on an Apple
+  # Silicon development machine this job is the only place it gets exercised:
+  # ptrace under qemu-user emulation is not reliable enough to test against.
+  build-and-test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: release (x86-64)
+            flags: "-DCMAKE_BUILD_TYPE=RelWithDebInfo"
+          - name: sanitizers (x86-64)
+            flags: "-DCMAKE_BUILD_TYPE=Debug -DTRIPWIRE_SANITIZE=ON"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check ptrace is permitted
+        # Tripwire uses PTRACE_TRACEME from a child it forked itself, which the
+        # Yama LSM allows at any ptrace_scope below 3. Printed so a CI failure
+        # on a hardened runner is immediately legible.
+        run: cat /proc/sys/kernel/yama/ptrace_scope || echo "yama not present"
+
+      - name: Configure
+        run: cmake -S . -B build ${{ matrix.flags }}
+
+      - name: Build
+        run: cmake --build build -j"$(nproc)"
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang tooling
+        run: sudo apt-get update && sudo apt-get install -y clang-format clang-tidy
+
+      - name: clang-format
+        run: |
+          clang-format --dry-run --Werror \
+            src/*.cpp src/*.h tests/unit/*.cpp tests/fixtures/*.c
+
+      - name: Configure for clang-tidy
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+
+      - name: clang-tidy
+        run: clang-tidy -p build src/*.cpp
+
+  # ARM64 is the other half of the portability claim. GitHub's ubuntu-24.04-arm
+  # runners are free for public repositories only, so while this repo is
+  # private the ARM64 check is the dev container on the development machine:
+  #   ./scripts/dev.sh ./scripts/build.sh
+  # Enable this job when the repo goes public.
+  #
+  # build-and-test-arm64:
+  #   runs-on: ubuntu-24.04-arm
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+  #     - run: cmake --build build -j"$(nproc)"
+  #     - run: ctest --test-dir build --output-on-failure

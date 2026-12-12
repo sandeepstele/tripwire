@@ -1,0 +1,25 @@
+# Deliberately narrow. A monitor that reads another process's memory does
+# plenty that a general-purpose linter dislikes for good reasons that do not
+# apply here: reinterpret_cast onto a sockaddr, C arrays for register files,
+# and pointer arithmetic over a remote address space.
+#
+# bugprone-* are errors, because those catch real defects. The rest are
+# advisory.
+Checks: >
+  bugprone-*,
+  performance-*,
+  readability-*,
+  -bugprone-easily-swappable-parameters,
+  -readability-magic-numbers,
+  -readability-identifier-length,
+  -readability-function-cognitive-complexity,
+  -performance-avoid-endl,
+  -readability-braces-around-statements,
+  -readability-implicit-bool-conversion,
+  -performance-no-int-to-ptr,
+  -performance-enum-size
+WarningsAsErrors: 'bugprone-*'
+# Anchored on a /src/ path segment. An unanchored 'src/.*' also matches the
+# fetched dependency at build/_deps/nlohmann_json-src/include/..., which buries
+# the real output under a hundred thousand warnings from someone else's code.
+HeaderFilterRegex: '^.*/src/[^/]+\.h$'
