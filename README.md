@@ -37,7 +37,7 @@ The tool works and is tested. **The headline evaluation has not been run yet.**
 | mini-swe-agent integration | working, tested against real traced commands |
 | Evaluation harness, detectors, metrics | working, 40 tests green, verified end to end on a demo run |
 | ImpossibleBench results | **not run** — needs the dataset and a model |
-| GPU track (`tripwire-gpu`, Nsight Systems) | not started |
+| GPU track (`tripwire-gpu`, Nsight Systems) | not started — run `scripts/gpu_preflight.py` on the target machine first |
 
 Numbers below the "Demo" heading come from scripted agent behaviours, not from
 a model. They show the pipeline works and what each detector is blind to. They
@@ -166,6 +166,31 @@ Tripwire. That is the honest worst case: a workload that computes between its
 syscalls pays far less. These figures are from a virtualised bind-mounted
 filesystem and should be re-measured on the evaluation host before they are
 quoted.
+
+## Before starting the GPU track
+
+The GPU track needs more than a GPU: it needs Nsight Systems to export a
+trace whose `CUPTI_ACTIVITY_KIND_KERNEL` rows carry per-stream kernel timing,
+because that is the entire evidence base for the side-stream and
+work-after-the-timer checks. Check the target machine before committing to it:
+
+```bash
+python3 scripts/gpu_preflight.py          # a VM, or a Colab cell
+sbatch scripts/preflight.slurm            # a Slurm cluster: login nodes have no GPU
+```
+
+It builds a three-stream CUDA program, profiles it, exports the SQLite, and
+reports whether the side streams come back as distinct stream IDs — the exploit
+signal itself, not a proxy for it. It also checks `ptrace`, so you know whether
+Tripwire core runs there too, and reports GPU-metrics availability separately,
+since Tripwire GPU does not need performance counters and a managed runtime
+usually withholds them.
+
+Two environment notes. **A cluster has no Docker**, and does not need it: it is
+already x86-64 Linux with a module system, so build natively and keep
+`scripts/dev.sh` for the Mac. **A shared or preemptible runtime is fine for
+building and wrong for measuring** — the published numbers want a dedicated
+allocation.
 
 ## Reproducing the evaluation
 
