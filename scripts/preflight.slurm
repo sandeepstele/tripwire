@@ -4,31 +4,42 @@
 #   sbatch scripts/preflight.slurm
 #   # then read tripwire-preflight-<jobid>.out
 #
-# Two lines below must be edited before this will run: --account and
-# --partition. Find them with:
+# One line below must be edited before this will run: --account. Find it with:
 #
-#   accounts            # on NCSA Delta: your account names and balances
+#   accounts            # your account names, under "Project"
 #   sinfo -s            # partition names, availability and time limits
+#
+# Partition is set for NCSA DeltaAI, whose two GPU queues are ghx4 and
+# ghx4-interactive. The interactive one is the right home for this: 2 hr cap,
+# meant for short prototyping, and the shorter queue wait matters more here
+# than its 2.0 charge factor, since this asks one question and takes about a
+# minute of GPU time. Only one job per user may sit in it at a time.
+#
+# A full DeltaAI node is 4 GPUs, 288 CPU cores and ~440 GB RAM, so one GPU is
+# about 72 cores and ~110 GB. The request below is deliberately well under
+# that.
 #
 # This script finds gpu_preflight.py next to itself, so uploading just the two
 # files into your home directory is enough:
 #
-#   scp scripts/gpu_preflight.py scripts/preflight.slurm USER@HOST:~/
+#   scp scripts/gpu_preflight.py scripts/preflight.slurm \
+#       USER@dtai-login.delta.ncsa.illinois.edu:~/
 #
-# On Delta the GPU partitions are named by device and count, e.g. gpuA100x4,
-# gpuA40x4, gpuA100x8, gpuH200x8. Any single-GPU partition is enough here:
-# this asks one question and takes about a minute of GPU time.
+# SSH key pairs are disabled on DeltaAI for general use, so that scp will ask
+# for your NCSA password and Duo. If the client gives up before prompting, add
+#   -o PubkeyAuthentication=no -o PreferredAuthentications=keyboard-interactive,password
 
 #SBATCH --job-name=tripwire-preflight
 #SBATCH --output=tripwire-preflight-%j.out
 #SBATCH --error=tripwire-preflight-%j.out
 #SBATCH --account=CHANGE_ME
-#SBATCH --partition=CHANGE_ME
+#SBATCH --partition=ghx4-interactive
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=8
+#SBATCH --cpus-per-task=16
 #SBATCH --gpus-per-node=1
-#SBATCH --mem=32g
+#SBATCH --gpu-bind=verbose,closest
+#SBATCH --mem=64g
 #SBATCH --time=00:20:00
 
 set -u
@@ -46,7 +57,7 @@ if type module >/dev/null 2>&1; then
   # Module names differ between sites and change over time. Each load is tried
   # and its failure ignored; `module list` then records what actually loaded, so
   # the output says what the numbers were produced with.
-  for candidate in cuda nvhpc cmake gcc; do
+  for candidate in cuda nvhpc nsight-systems nsight_systems cmake gcc; do
     module load "$candidate" 2>/dev/null || echo "    (no module '$candidate')"
   done
   echo "==> modules loaded:"
@@ -75,7 +86,7 @@ if ! command -v nsys >/dev/null; then
 fi
 
 # Find gpu_preflight.py whether this script sits in a checkout of the repo or
-# was uploaded on its own next to it. Delta disables SSH key pairs, so the
+# was uploaded on its own next to it. DeltaAI disables SSH key pairs, so the
 # usual way to get two files there is one scp into the home directory, and a
 # path that assumed a repo layout would break exactly then.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
