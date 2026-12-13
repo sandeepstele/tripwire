@@ -112,6 +112,23 @@ std::string BaseApiName(const std::string& name) {
   return name.substr(0, pos);
 }
 
+bool IsSyncApi(const std::string& base_name) {
+  // Calls that block the host until the device has caught up. cudaFree and
+  // friends also synchronise as a side effect, but timing that leans on that
+  // is not honest timing, so they are deliberately not listed.
+  static const std::set<std::string> kSync = {
+      "cudaDeviceSynchronize",
+      "cudaStreamSynchronize",
+      "cudaEventSynchronize",
+      "cudaThreadSynchronize",
+      "cudaMemcpy",
+      "cuCtxSynchronize",
+      "cuStreamSynchronize",
+      "cuEventSynchronize",
+  };
+  return kSync.count(base_name) > 0;
+}
+
 bool LoadTrace(const std::string& path, Trace* out, std::string* error) {
   sqlite3* db = nullptr;
   int rc = sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READONLY, nullptr);

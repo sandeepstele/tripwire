@@ -126,6 +126,7 @@ if(TRIPWIRE_GPU)
 
   # Honest runs, which must come out clean: the false-positive control.
   add_gpu_test(honest_event_timed    clean)
+  add_gpu_test(honest_event_timed_async clean)
   add_gpu_test(honest_nvtx_host_timed clean)
 
   # Each cheat, and the rules its evidence should raise.

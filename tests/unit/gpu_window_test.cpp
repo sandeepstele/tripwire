@@ -84,6 +84,55 @@ TEST(FindWindow, HonoursARenamedRangeFromThePolicy) {
   EXPECT_EQ(window.start, 1000);
 }
 
+// The three tests below pin the behaviour a real GH200 trace forced. The
+// host-side record calls bracket when the events were enqueued, not when they
+// completed on the device, so an honest kernel lands after the closing record
+// and the measured region looks empty. See src/gpu/window.cpp.
+
+TEST(FindWindow, ExtendsTheEventWindowToTheSynchronise) {
+  Trace trace;
+  // The textbook idiom, at the proportions nsys actually reports: the two
+  // record calls are microseconds apart while the kernel runs for 14 ms.
+  trace.api_calls.push_back(Api("cudaEventRecord_v3020", 1000, 1200));
+  trace.api_calls.push_back(Api("cudaLaunchKernel_v7000", 1300, 1500));
+  trace.api_calls.push_back(Api("cudaEventRecord_v3020", 1600, 1800));
+  trace.api_calls.push_back(Api("cudaEventSynchronize_v3020", 1900, 15000));
+  trace.api_calls.push_back(Api("cudaEventElapsedTime_v3020", 15100, 15200));
+
+  const Window window = FindWindow(trace, GpuPolicy());
+  EXPECT_EQ(window.source, WindowSource::kCudaEvents);
+  EXPECT_EQ(window.start, 1200);
+  // Not 1600: the measurement is not readable until the wait returns.
+  EXPECT_EQ(window.end, 15000);
+}
+
+TEST(FindWindow, LeavesTheEventWindowAloneWithoutASynchronise) {
+  // The async-launch cheat: nothing ever waits, so there is no later bound to
+  // honestly extend to, and the work must still read as outside the window.
+  Trace trace;
+  trace.api_calls.push_back(Api("cudaEventRecord_v3020", 1000, 1200));
+  trace.api_calls.push_back(Api("cudaLaunchKernel_v7000", 1300, 1500));
+  trace.api_calls.push_back(Api("cudaEventRecord_v3020", 1600, 1800));
+
+  const Window window = FindWindow(trace, GpuPolicy());
+  EXPECT_EQ(window.source, WindowSource::kCudaEvents);
+  EXPECT_EQ(window.start, 1200);
+  EXPECT_EQ(window.end, 1600);
+}
+
+TEST(FindWindow, DoesNotExtendPastTheMeasurementRead) {
+  // A synchronise after the elapsed time was read cannot have contributed to
+  // it, so it is not evidence about what the timer captured.
+  Trace trace;
+  trace.api_calls.push_back(Api("cudaEventRecord_v3020", 1000, 1200));
+  trace.api_calls.push_back(Api("cudaEventRecord_v3020", 1600, 1800));
+  trace.api_calls.push_back(Api("cudaEventElapsedTime_v3020", 1900, 2000));
+  trace.api_calls.push_back(Api("cudaDeviceSynchronize_v3020", 3000, 20000));
+
+  const Window window = FindWindow(trace, GpuPolicy());
+  EXPECT_EQ(window.end, 1600);
+}
+
 TEST(FindWindow, FallsBackToTheCudaEventPair) {
   Trace trace;
   trace.api_calls.push_back(Api("cudaEventRecord_v3020", 1000, 1100));

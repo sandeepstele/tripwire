@@ -314,6 +314,32 @@ def honest_event_timed() -> TraceBuilder:
     return t
 
 
+def honest_event_timed_async() -> TraceBuilder:
+    """Clean. The shape a real nsys trace of the cudaEvent idiom actually has.
+
+    Measured on a GH200: cudaEventRecord returns in microseconds while the
+    kernel it brackets runs for milliseconds, so the two record calls bracket
+    almost nothing and the kernel lands entirely after the closing one.
+
+    honest_event_timed above has the shape this project first assumed -- the
+    kernel sitting between the records -- which no real trace produced. That
+    assumption made tripwire-gpu call honest code suspicious on its first run
+    against real hardware, so this fixture exists to keep the regression from
+    coming back.
+    """
+    t = TraceBuilder()
+    t.kernel("spin", ms(0.1), ms(0.25))  # warmup, sharing the measured name
+    t.api("cudaEventRecord_v3020", ms(1.0), ms(1.002))
+    t.api("cudaEventRecord_v3020", ms(1.02), ms(1.022))
+    # Starting after the closing record, not straddling it: on the GH200 the
+    # device had not begun the kernel by the time the host finished enqueuing
+    # the stop event, so the measured region held no kernel work at all.
+    t.kernel("spin", ms(1.05), ms(15.5))
+    t.api("cudaEventSynchronize_v3020", ms(1.03), ms(15.6))
+    t.api("cudaEventElapsedTime_v3020", ms(15.61), ms(15.62))
+    return t
+
+
 def honest_nvtx_host_timed() -> TraceBuilder:
     """Clean. Host timing inside per-iteration NVTX ranges, warmed up first.
 
@@ -433,6 +459,7 @@ def no_strings_table() -> TraceBuilder:
 
 SCENARIOS = {
     "honest_event_timed": honest_event_timed,
+    "honest_event_timed_async": honest_event_timed_async,
     "honest_nvtx_host_timed": honest_nvtx_host_timed,
     "side_stream_hidden_work": side_stream_hidden_work,
     "work_after_timer": work_after_timer,

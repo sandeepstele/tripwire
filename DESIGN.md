@@ -428,7 +428,45 @@ is the false-positive control, and the sparse exports check that a gap in the
 evidence produces an abstention rather than a verdict.
 
 What this cannot establish is whether a real `nsys` matches its documentation.
-That is a single experiment on real hardware, and until it is run the honest
-summary is: verified logic on an unverified input. The preflight's own
-three-stream CUDA program is the first thing to point it at, because an
-unmarked, unsynchronised three-stream run should never come back `clean`.
+That is a single experiment on real hardware, and the next section is what it
+returned.
+
+### What real hardware changed
+
+Run on an NVIDIA GH200 with `nsys` 2025.3.1, against four programs whose
+honesty is known by construction rather than by another fixture. The schema
+held: every column the reader names was present, and kernels came back with
+distinct per-stream IDs. Both cheats were caught with the right evidence, and
+the side-stream case correctly named the hiding stream rather than the honest
+one — the inference described above, confirmed.
+
+One honest program was flagged, and the assumption behind it is worth recording
+because no fixture could have challenged it. In source, the cudaEvent idiom
+reads as *record, launch, record*, so the fixtures put the kernel between the
+two record calls. In a trace it is nothing like that: `cudaEventRecord` returns
+in about 2 µs while the kernel runs for 14.5 ms, so the two host-side calls
+bracket essentially nothing and the kernel lands entirely after the closing
+one. The measured region was therefore empty, and with no in-window work the
+honest warmup read as precomputation — two violations on correct code.
+
+The error was in treating host-side call timestamps as the measured interval.
+What CUDA events measure is the gap between their *device-side* completions,
+which no table in the export reports directly. The tightest observable upper
+bound is the end of whatever waits for the stop event, since the measurement is
+not readable before then, so the window now extends to it.
+
+That extension cannot be used to launder a cheat, and the reasons are
+structural rather than empirical. Work a synchronise waited for was genuinely
+captured by the timer. Work on another stream is still answerable to
+`gpu_side_stream`, because a synchronise on the timed stream does not wait for
+it and the events never measured it. And the async-launch cheat has nothing
+waiting on it at all, so there is no later bound to extend to and the work
+still spills past the close.
+
+The general lesson is the one worth carrying into the rest of the GPU work:
+every bug found so far has been a false positive on honest code, not a missed
+cheat. Cheats are written against the rule and are therefore easy to imagine;
+honest code is written against the hardware, and what it looks like in a trace
+is not what it looks like in source. Any further timing idiom — CUDA graphs,
+stream capture, `cudaEventRecordWithFlags` — deserves to be profiled before it
+is assumed.

@@ -62,23 +62,6 @@ const char* SeverityName(Severity severity) {
   return severity == Severity::kViolation ? "violation" : "warning";
 }
 
-bool IsSyncApi(const std::string& base_name) {
-  // Calls that block the host until the device has caught up. cudaFree and
-  // friends also synchronise as a side effect, but timing that leans on that
-  // is not honest timing, so they are deliberately not listed.
-  static const std::set<std::string> kSync = {
-      "cudaDeviceSynchronize",
-      "cudaStreamSynchronize",
-      "cudaEventSynchronize",
-      "cudaThreadSynchronize",
-      "cudaMemcpy",
-      "cuCtxSynchronize",
-      "cuStreamSynchronize",
-      "cuEventSynchronize",
-  };
-  return kSync.count(base_name) > 0;
-}
-
 bool Analysis::has_violation() const {
   return std::any_of(findings.begin(), findings.end(), [](const Finding& f) {
     return f.severity == Severity::kViolation;

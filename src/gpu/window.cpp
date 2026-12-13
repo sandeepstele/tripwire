@@ -85,6 +85,44 @@ Window FindWindow(const Trace& trace, const GpuPolicy& policy) {
       window.detail = std::to_string(records.size()) +
                       " cudaEventRecord call(s); no \"" + policy.measure_range +
                       "\" NVTX range in the trace";
+
+      // The record calls bracket when the two events were *enqueued*, not when
+      // they completed on the device. cudaEventRecord returns immediately, so
+      // in the textbook idiom the kernel is still executing when the closing
+      // record returns. On a real GH200 trace the entire kernel landed after
+      // this window, and honest code read as an empty measured region.
+      //
+      // What the events actually measure is the interval between their
+      // device-side completions, and that is not readable until something
+      // waits for the stop event. The end of that wait is the tightest upper
+      // bound on the device-side close that the RUNTIME table offers, so the
+      // window is extended to it.
+      //
+      // This excuses no cheat. Work a synchronise waited for was genuinely
+      // captured by the timer; work on another stream is still answerable to
+      // gpu_side_stream, since a synchronise on the timed stream does not
+      // wait for it and the events never measured it; and an async launch with
+      // no synchronise at all leaves the window unextended and still spills.
+      const ApiCall* read = nullptr;
+      for (const ApiCall& call : trace.api_calls) {
+        if (BaseApiName(call.name) == "cudaEventElapsedTime") {
+          read = &call;
+          break;
+        }
+      }
+
+      Nanos close = window.end;
+      for (const ApiCall& call : trace.api_calls) {
+        if (call.start < closing->start) continue;
+        if (read != nullptr && call.start >= read->start) continue;
+        if (!IsSyncApi(BaseApiName(call.name))) continue;
+        if (call.end > close) close = call.end;
+      }
+      if (close > window.end) {
+        window.end = close;
+        window.detail +=
+            "; extended to the synchronise that made the measurement readable";
+      }
       return window;
     }
   }

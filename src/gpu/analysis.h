@@ -111,6 +111,5 @@ Analysis Analyze(const Trace& trace, const GpuPolicy& policy);
 
 // CUDA calls that make the GPU's progress observable to the host. Takes a
 // base name, as BaseApiName returns it.
-bool IsSyncApi(const std::string& base_name);
 
 }  // namespace tripwire::gpu

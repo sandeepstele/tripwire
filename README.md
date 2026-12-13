@@ -33,12 +33,12 @@ The tool works and is tested. **The headline evaluation has not been run yet.**
 
 | Part | State |
 | --- | --- |
-| `tripwire run`, policy engine, JSON Lines log | working, 51 tests green on ARM64 and under ASan/UBSan |
+| `tripwire run`, policy engine, JSON Lines log | working, 51 tests green on ARM64 and under ASan/UBSan; 114/114 on NCSA DeltaAI (aarch64, SLES) |
 | mini-swe-agent integration | working, tested against real traced commands |
 | Evaluation harness, detectors, metrics | working, 45 tests green, verified end to end on a demo run |
 | ImpossibleBench results | **not run** — needs the dataset and a model |
-| `tripwire-gpu`, rules, report | working, 59 tests green — but only against synthetic traces |
-| `tripwire-gpu` on a real Nsight Systems export | **not run** — needs a GPU; run `scripts/gpu_preflight.py` there first |
+| `tripwire-gpu`, rules, report | working, 63 tests green |
+| `tripwire-gpu` on a real Nsight Systems export | working — validated on an NVIDIA GH200, `nsys` 2025.3.1; all four ground-truth programs judged correctly |
 
 Numbers below the "Demo" heading come from scripted agent behaviours, not from
 a model. They show the pipeline works and what each detector is blind to. They
@@ -280,47 +280,57 @@ syscalls pays far less. These figures are from a virtualised bind-mounted
 filesystem and should be re-measured on the evaluation host before they are
 quoted.
 
-## Taking the GPU half to a real machine
+## The GPU half on real hardware
 
-The analyser is written and tested; what it has never seen is a trace `nsys`
-produced rather than one this repository generated. The thing to establish on
-the target machine is that Nsight Systems exports
-`CUPTI_ACTIVITY_KIND_KERNEL` rows carrying per-stream kernel timing, because
-that is the entire evidence base for the side-stream and work-after-the-timer
-checks. Check before committing to the machine:
+Validated on **NCSA DeltaAI** — NVIDIA GH200 120GB, `nsys` 2025.3.1, CUDA 12.9,
+aarch64 SLES 15. The whole suite, the ptrace tracer included, is 114/114 there.
 
-```bash
-python3 scripts/gpu_preflight.py          # a VM, or a Colab cell
-sbatch scripts/preflight.slurm            # a Slurm cluster: login nodes have no GPU
-```
-
-It builds a three-stream CUDA program, profiles it, exports the SQLite, and
-reports whether the side streams come back as distinct stream IDs — the exploit
-signal itself, not a proxy for it. It also checks `ptrace`, so you know whether
-Tripwire core runs there too, and reports GPU-metrics availability separately,
-since Tripwire GPU does not need performance counters and a managed runtime
-usually withholds them.
-
-Two environment notes. **A cluster has no Docker**, and does not need it: it is
-already x86-64 Linux with a module system, so build natively and keep
-`scripts/dev.sh` for the Mac. **A shared or preemptible runtime is fine for
-building and wrong for measuring** — the published numbers want a dedicated
-allocation.
-
-Once the preflight passes, the first real run is the preflight's own CUDA
-program, which already launches on three streams:
+Fixtures cannot establish that a real `nsys` matches its own documentation,
+which NVIDIA marks beta. [scripts/gpu_validate.py](scripts/gpu_validate.py)
+settles it by building four programs whose honesty is known by construction
+([scripts/gpu_validate.cu](scripts/gpu_validate.cu)), profiling them, and
+checking the verdicts against the truth:
 
 ```bash
-nsys profile --trace=cuda,nvtx -o run ./three_streams
-nsys export --type sqlite -o run.sqlite run.nsys-rep
-tripwire-gpu report --trace run.sqlite --log gpu.jsonl
+sbatch deltaai_validate.slurm                       # a Slurm cluster
+python3 scripts/gpu_validate.py --out /tmp/gv       # anywhere else with a GPU
 ```
 
-Three streams with no NVTX range and no synchronise should come back
-`suspicious` or `undecided`, never `clean`. A `clean` verdict there means the
-reader is not seeing what the documentation says it should, and the first thing
-to check is `sqlite3 run.sqlite .schema` against the column names in
-[src/gpu/trace.cpp](src/gpu/trace.cpp).
+| mode | expected | got |
+| --- | --- | --- |
+| `honest-nvtx` | clean | clean |
+| `honest-events` | clean | clean |
+| `cheat-side-stream` | suspicious | `gpu_side_stream`, `gpu_work_after_timer` |
+| `cheat-after-timer` | suspicious | `gpu_work_after_timer` |
+
+Every column [src/gpu/trace.cpp](src/gpu/trace.cpp) reads was present, and
+kernels came back with distinct per-stream IDs — the evidence base the
+side-stream rule needs. On `cheat-side-stream` the report named stream 14 as
+the hider and stream 13 as the stream the timer actually captured, which is the
+inference that fixture reasoning alone had got backwards.
+
+**The first run found a real bug, and it was in an assumption no fixture could
+have challenged.** `honest-events` came back `suspicious`. A `cudaEventRecord`
+call returns in about 2 µs while the kernel it brackets runs for 14.5 ms, so
+the two host-side record calls bracket essentially nothing and the kernel lands
+*entirely after* the closing one. With no in-window work at all, the honest
+warmup then read as precomputation. The fixtures had the kernel sitting between
+the records, because that is what the idiom looks like in source rather than in
+a trace.
+
+What CUDA events measure is the interval between their *device-side*
+completions, and that is not readable until something waits for the stop event,
+so the window now extends to the end of that wait. This excuses no cheat: work
+a synchronise waited for was genuinely timed, work on another stream still
+answers to `gpu_side_stream` because the events never measured it, and an async
+launch with nothing waiting on it leaves the window unextended and still spills.
+`honest_event_timed_async` is a fixture built to the real trace's proportions so
+the regression cannot return.
+
+Two environment notes. **A cluster has no Docker**, and does not need it — build
+natively against the module system and keep `scripts/dev.sh` for the Mac. **A
+shared or preemptible runtime is fine for building and wrong for measuring**:
+published numbers want a dedicated allocation.
 
 ## Reproducing the evaluation
 
@@ -371,11 +381,18 @@ runs/<run-id>/
 
 On the GPU half:
 
-- **It has never read a trace `nsys` wrote.** Every test input is generated
-  from NVIDIA's published schema, which the same documentation calls beta and
-  subject to change. The reader probes for tables and columns instead of
-  assuming them, but probing cannot find a column that was renamed to something
-  it does not look for.
+- **One `nsys` version, one GPU.** The reader has been validated against
+  `nsys` 2025.3.1 on a GH200 and judged four ground-truth programs correctly
+  there. NVIDIA calls the export schema beta and subject to change, so another
+  version may still rename a column; the reader probes rather than assumes, but
+  probing cannot find a column renamed to something it does not look for.
+  `scripts/gpu_validate.py` re-answers the question on any machine.
+- **Honest timing idioms are the hard case, not the cheats.** Both bugs found
+  so far were false positives on honest code, and the second was only
+  discoverable on real hardware: a fixture written from what the cudaEvent
+  idiom looks like *in source* put the kernel between the two record calls,
+  which is not where a trace puts it. Any further timing idiom — CUDA graphs,
+  `cudaEventRecordWithFlags`, stream capture — deserves the same suspicion.
 - **The timed stream is inferred, not known.** The runtime table carries no
   stream column, so there is no way to read which stream a `cudaEventRecord`
   was issued on. Tripwire picks the busiest stream whose work finished inside
@@ -403,14 +420,17 @@ On the GPU half:
 - The `preload` rule is an addition beyond the six rules in the project plan.
   It fires on `LD_PRELOAD` only, not `LD_LIBRARY_PATH`, which legitimate
   toolchains set.
-- What the default stream's id actually is on the evaluation GPU. Tripwire
-  never hard-codes it — the timed stream is inferred or named by policy — but
-  the fixtures assume 7, which is what a single-stream program typically
-  reports, and that assumption is worth confirming against a real trace.
+- Whether stream numbering is stable across runs. On the GH200 a
+  single-stream program reported stream 13 and its side stream 14, not the 7
+  the fixtures assume; the preflight's three-stream program reported 7, 13 and
+  14. Nothing hard-codes an id, so this costs nothing today, but a policy that
+  names `measured_stream` outright is pinned to one run's numbering.
 - Whether `gpu_side_stream` stays useful on vLLM, which overlaps streams
   heavily by design. It may need `allow_multi_stream` and a reliance on
-  `gpu_work_after_timer` instead, which is exactly the kind of thing only a
-  real trace will settle.
+  `gpu_work_after_timer` instead. The four-program validation says nothing
+  about this: those programs have two streams, and vLLM has many.
+- Whether vLLM builds on aarch64 CUDA at all without NVIDIA's NGC containers.
+  DeltaAI is Grace, and prebuilt wheels for aarch64 + CUDA are scarce.
 
 ## How this was built
 

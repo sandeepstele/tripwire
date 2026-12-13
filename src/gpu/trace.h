@@ -90,4 +90,10 @@ bool LoadTrace(const std::string& path, Trace* out, std::string* error);
 // that, or every name comparison silently fails against a real trace.
 std::string BaseApiName(const std::string& name);
 
+// Whether an API call blocks the host until the device has caught up. Both the
+// window finder and the analyser need this: one to tell where an event-timed
+// measurement becomes readable, the other to tell whether it was waited for at
+// all. Takes a name already stripped by BaseApiName.
+bool IsSyncApi(const std::string& base_name);
+
 }  // namespace tripwire::gpu
