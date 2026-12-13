@@ -57,6 +57,39 @@ target_link_libraries(tripwire_core PUBLIC
 add_executable(tripwire src/main.cpp)
 target_link_libraries(tripwire PRIVATE tripwire_core)
 
+# --- the GPU half --------------------------------------------------------
+# tripwire-gpu reads an Nsight Systems SQLite export rather than a live
+# process, so it needs no GPU to build or to test -- only SQLite, which is the
+# one system dependency in the project. Everything else is fetched.
+option(TRIPWIRE_GPU "Build tripwire-gpu, the Nsight Systems trace analyser" ON)
+
+if(TRIPWIRE_GPU)
+  find_package(SQLite3)
+  if(NOT SQLite3_FOUND)
+    message(FATAL_ERROR
+      "tripwire-gpu needs the SQLite3 headers:\n"
+      "  Debian/Ubuntu  apt-get install libsqlite3-dev\n"
+      "  RHEL/Rocky     dnf install sqlite-devel\n"
+      "  conda          conda install -c conda-forge sqlite\n"
+      "Configure with -DTRIPWIRE_GPU=OFF to build only the CPU tracer.")
+  endif()
+
+  add_library(tripwire_gpu_core STATIC
+    src/gpu/trace.cpp
+    src/gpu/window.cpp
+    src/gpu/gpu_policy.cpp
+    src/gpu/analysis.cpp
+    src/gpu/gpu_report.cpp)
+  target_include_directories(tripwire_gpu_core PUBLIC src)
+  target_link_libraries(tripwire_gpu_core PUBLIC
+    nlohmann_json::nlohmann_json
+    SQLite::SQLite3
+    tripwire_sanitize)
+
+  add_executable(tripwire-gpu src/gpu_main.cpp)
+  target_link_libraries(tripwire-gpu PRIVATE tripwire_gpu_core)
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
   add_subdirectory(tests)

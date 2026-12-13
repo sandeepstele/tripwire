@@ -1,0 +1,9 @@
+{
+  "measure_range": "tripwire/measure",
+  "measured_stream": "auto",
+  "slack_ns": 1000,
+  "min_kernel_ns": 0,
+  "precompute_ratio": 10.0,
+  "allow_multi_stream": false,
+  "allow_work_before": false
+}

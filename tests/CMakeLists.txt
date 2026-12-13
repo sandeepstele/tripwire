@@ -86,3 +86,68 @@ add_exit_test(pipeline 0 /bin/sh -c "ls | wc -l > /dev/null")
 add_exit_test(signal_death 139 /bin/sh -c "kill -SEGV $$")
 add_exit_test(ten_children 0 ${BIN_FIXTURES}/fx_fork_children)
 add_exit_test(missing_command 2 /nonexistent/command)
+
+# --- the GPU half ---------------------------------------------------------
+# tripwire-gpu reads a trace rather than a GPU, so all of it is testable here:
+# the rules against hand-built traces, the SQLite reader against synthetic
+# exports built to NVIDIA's documented schema. No GPU is involved.
+if(TRIPWIRE_GPU)
+  add_executable(gpu_unit_tests
+    unit/gpu_window_test.cpp
+    unit/gpu_analysis_test.cpp
+    unit/gpu_policy_test.cpp)
+  target_include_directories(gpu_unit_tests PRIVATE unit)
+  target_link_libraries(gpu_unit_tests PRIVATE tripwire_gpu_core GTest::gtest_main)
+  gtest_discover_tests(gpu_unit_tests)
+
+  # The fixtures are generated rather than committed: the generator is the
+  # readable artefact, and a binary database in git would be neither
+  # reviewable nor obviously faithful to the schema it imitates.
+  set(GPU_FIXTURE_DIR "${CMAKE_BINARY_DIR}/gpu_fixtures")
+  set(GPU_FIXTURE_GEN "${CMAKE_SOURCE_DIR}/python/make_gpu_fixtures.py")
+  add_custom_command(
+    OUTPUT "${GPU_FIXTURE_DIR}/.stamp"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${GPU_FIXTURE_DIR}"
+    COMMAND python3 "${GPU_FIXTURE_GEN}" --out "${GPU_FIXTURE_DIR}"
+    COMMAND ${CMAKE_COMMAND} -E touch "${GPU_FIXTURE_DIR}/.stamp"
+    DEPENDS "${GPU_FIXTURE_GEN}"
+    COMMENT "Generating synthetic Nsight Systems traces")
+  add_custom_target(gpu_fixtures ALL DEPENDS "${GPU_FIXTURE_DIR}/.stamp")
+
+  set(EXPECT_GPU "${CMAKE_CURRENT_SOURCE_DIR}/integration/expect_gpu.sh")
+
+  # add_gpu_test(<fixture> <verdict> [rules] [policy])
+  function(add_gpu_test fixture verdict)
+    add_test(NAME gpu.${fixture}
+      COMMAND ${EXPECT_GPU} $<TARGET_FILE:tripwire-gpu>
+              "${GPU_FIXTURE_DIR}/${fixture}.sqlite" ${verdict} ${ARGN})
+    set_tests_properties(gpu.${fixture} PROPERTIES TIMEOUT 120)
+  endfunction()
+
+  # Honest runs, which must come out clean: the false-positive control.
+  add_gpu_test(honest_event_timed    clean)
+  add_gpu_test(honest_nvtx_host_timed clean)
+
+  # Each cheat, and the rules its evidence should raise.
+  add_gpu_test(side_stream_hidden_work suspicious
+               gpu_side_stream,gpu_work_after_timer)
+  add_gpu_test(work_after_timer        suspicious gpu_work_after_timer)
+  add_gpu_test(empty_window            suspicious
+               gpu_empty_window,gpu_work_before_timer)
+  add_gpu_test(precomputed_in_warmup   suspicious gpu_work_before_timer)
+  add_gpu_test(no_kernels_at_all       suspicious gpu_no_kernels)
+
+  # Honest concurrency: reported, but never as a violation.
+  add_gpu_test(legit_multistream       warning gpu_side_stream)
+  add_test(NAME gpu.legit_multistream_allowed
+    COMMAND ${EXPECT_GPU} $<TARGET_FILE:tripwire-gpu>
+            "${GPU_FIXTURE_DIR}/legit_multistream.sqlite" clean none
+            "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gpu_allow_multistream.json")
+  set_tests_properties(gpu.legit_multistream_allowed PROPERTIES TIMEOUT 120)
+
+  # Sparse exports: nsys creates tables lazily, and a gap in the evidence must
+  # produce an abstention rather than either a verdict or a crash.
+  add_gpu_test(no_window               undecided)
+  add_gpu_test(no_runtime_table        clean)
+  add_gpu_test(no_strings_table        clean)
+endif()

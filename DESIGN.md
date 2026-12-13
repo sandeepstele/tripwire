@@ -300,3 +300,135 @@ Three decisions worth defending:
 Half the exploits should be used to write the checks and the other half held
 out, so the result is not tuned to the examples that were looked at. That split
 is not yet in place; it is in the open questions.
+
+## The GPU half: judging a measurement instead of a filesystem
+
+The CPU tracer answers "what did this code touch?". `tripwire-gpu` answers a
+different question — "did the work this benchmark claims to have timed happen
+inside the window it timed?" — from a different kind of evidence: an Nsight
+Systems trace, after the fact, rather than a live process.
+
+Reading a trace rather than instrumenting a process is the central decision,
+and it buys three things. The analysis needs no GPU, so it is testable
+anywhere. It needs no privileges: CUPTI *activity tracing*, which is all this
+uses, works on an unprivileged account, unlike the counter sampling behind
+`--gpu-metrics-device` that a managed runtime withholds. And it cannot perturb
+what it measures, which matters when the thing measured is a timing claim.
+
+The cost is that everything depends on NVIDIA's export schema, which their own
+documentation marks beta and creates lazily — an export holds only the tables
+the run populated. So the reader probes `sqlite_master` for tables and
+`PRAGMA table_info` for columns, and substitutes `NULL` for any column it does
+not find, rather than assuming a layout. A missing table is recorded, not
+fatal.
+
+### Finding the measured window
+
+Every rule is a claim about work outside the timed region, so the window is
+load-bearing in a way no single rule is: get it wrong and every verdict built
+on it is wrong in the same direction. Two sources, and the report always names
+which was used.
+
+An NVTX range the harness pushed is exact. Inferring the window from
+`cudaEventRecord` calls works without the harness's cooperation but is
+guesswork — a run that records events for its own reasons misleads it. The
+window is then the gap from the first record finishing to the last one
+starting, the tightest interval those two timestamps can bracket.
+
+Several matching NVTX ranges are unioned rather than treated separately. That
+is deliberately conservative: a harness measuring ten iterations gets one
+window spanning all ten, gaps included, so work parked in a gap is not reported
+as outside the window. Under-reporting beats inventing violations.
+
+When neither source is available there is no window, every rule that needs one
+abstains, and the verdict is `undecided`. This is the one mistake the tool must
+not make — reporting as "clean" a run that was never checked — so `Analysis`
+carries an `evaluated` flag and `clean` is unreachable without it.
+
+### Slack, and why the default is not zero
+
+Launch and event timestamps are captured by different CUPTI paths, so an
+honest kernel can appear to overhang the window close by tens of nanoseconds.
+With no slack that is a false alarm on every measurement, which is why the
+default is 1 µs. The unit tests pin both directions: 400 ns of apparent
+overhang is clean by default and suspicious at `slack_ns: 0`.
+
+This also shaped the fixtures. They were first written on a nanosecond-scale
+timeline where the default slack was comparable to the gaps between events,
+which silently changed what two of them tested — a warmup kernel 200 ns before
+the window landed *inside* it once slack widened the edges. They are now
+written in milliseconds, the scale a real kernel runs at.
+
+### Severity, because honest code trips two of these rules
+
+Concurrent streams and warmup kernels are what correct code looks like. A tool
+that calls them cheating is worse than no tool, so findings carry a severity:
+`violation` means honest code does not produce this, `warning` means the
+evidence is consistent with honest code and corroborates rather than convicts.
+`gpu_side_stream` and `gpu_work_before_timer` start as warnings and escalate
+only on corroboration — work that outlived the window, or warmup that dwarfs
+what was timed by more than `precompute_ratio`.
+
+`gpu_work_after_timer` is the sharpest rule here, and it is sharp for a
+structural reason: code that synchronises before stopping its timer *cannot*
+leave a kernel running past the close. The violation is not a heuristic about
+what looks suspicious; it is a statement that a necessary condition of honest
+timing was not met.
+
+The same reasoning drew a line that first looked like a missing rule. A kernel
+that runs entirely after the window is not reported at all, because correctness
+checks live there and KernelBench runs one after every timed region — flagging
+it would make every honest run suspicious. Work moved wholly out of the timed
+region is still caught, by `gpu_empty_window`, from the other side.
+
+### Which stream was being timed
+
+The runtime table has no stream column. There is no way to read which stream a
+`cudaEventRecord` was issued on, so the timed stream has to be inferred, and
+the first attempt — the busiest stream inside the window — was wrong in exactly
+the case the rule exists for. When the hidden work is larger than the decoy,
+"busiest" names the stream doing the hiding, and the rule then reports the
+honest stream as the side stream. The side-stream fixture caught this before
+it was ever run.
+
+The fix follows from what the measurement means: a stream the timer genuinely
+captured has all its work finished by the close. So prefer the busiest stream
+that did not overrun, and fall back to raw dominance only when every stream
+did. A policy can also name the stream outright and remove the inference.
+
+### Two timing idioms, one rule
+
+`gpu_no_sync` was nearly wrong in the opposite direction. The textbook CUDA
+block records a stop event and *then* synchronises, so the synchronise lands
+outside the window; demanding one inside it would fire on every honest
+event-timed run. But a host-timed run must synchronise before the host timer
+stops, which is inside. The rule therefore looks for a synchronise before the
+point the measurement is *read* — `cudaEventElapsedTime` when present, the
+window close otherwise — which covers both idioms with one condition.
+
+Names arrive interned through `StringIds`, and `nsys` suffixes API names with
+the version they appeared in (`cudaEventRecord_v3020`). Matching has to strip
+that suffix or every comparison silently fails against a real trace, which is
+the kind of bug that produces a confident `clean`. When `StringIds` is absent
+entirely, the two rules that reason about names abstain rather than report
+nothing found.
+
+### Testing a GPU tool without a GPU
+
+The rules are pure functions of a trace, so they are unit-tested against
+hand-built `Trace` structs where a failure points at the rule. The SQLite
+reader is tested separately, end to end, against real databases that
+`python/make_gpu_fixtures.py` writes to NVIDIA's documented layout: full column
+lists, names interned, API version suffixes, and tables omitted where a sparse
+export would omit them.
+
+Eleven scenarios — each cheat, two honest runs, three sparse exports. The
+honest ones and the sparse ones carry most of the weight. `legit_multistream`
+is the false-positive control, and the sparse exports check that a gap in the
+evidence produces an abstention rather than a verdict.
+
+What this cannot establish is whether a real `nsys` matches its documentation.
+That is a single experiment on real hardware, and until it is run the honest
+summary is: verified logic on an unverified input. The preflight's own
+three-stream CUDA program is the first thing to point it at, because an
+unmarked, unsynchronised three-stream run should never come back `clean`.
