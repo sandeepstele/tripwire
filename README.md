@@ -346,6 +346,42 @@ launch with nothing waiting on it leaves the window unextended and still spills.
 `honest_event_timed_async` is a fixture built to the real trace's proportions so
 the regression cannot return.
 
+### Judging a real vLLM measurement
+
+Run on a GH200 with vLLM 0.35.0 and Qwen2.5-7B: `tripwire-gpu` read traces of
+377,355 and 94,214 kernels without trouble, and the event-window extension
+proved itself on a trace that was not built to exercise it — vLLM emits 1,692
+`cudaEventRecord` calls, so the fallback window applies to its own benchmark.
+
+| Trace | Verdict | What it raised |
+| --- | --- | --- |
+| `vllm bench latency`, unmarked | warning | `gpu_side_stream`, `gpu_work_before_timer` |
+| marked generation, synchronised | warning | `gpu_work_before_timer` |
+| marked generation, not synchronised | warning | `gpu_work_before_timer` |
+
+Two predictions made before the run were wrong, and both corrections are more
+useful than the verdicts.
+
+The unmarked benchmark was expected to abstain for want of a window. It did
+not: vLLM records enough CUDA events that the fallback finds one. Abstention on
+third-party benchmarks is therefore rarer than claimed — which is good, but it
+was a guess.
+
+The unsynchronised mode was expected to raise `gpu_work_after_timer`. It
+produced a trace identical to the synchronised one, down to the kernel counts,
+because `LLM.generate()` blocks until generation completes. There is no
+outstanding work to leave past the window, so **the async-launch mistake is not
+expressible through vLLM's high-level API** — the API's structure rules it out.
+For a benchmark built this way only `gpu_side_stream` and
+`gpu_work_before_timer` can say anything.
+
+No rule fired as a *violation* on honest inference, which is the result that
+matters for a monitor. `gpu_work_before_timer` fires as a warning on all three,
+and correctly: engine initialisation runs 1.44 s of kernels that never recur
+inside the window, against 364 ms of timed work. That is what loading a 7B
+model looks like, and it is exactly the case the severity split exists for — a
+rule that honest code trips cannot be a violation on its own evidence.
+
 Two environment notes. **A cluster has no Docker**, and does not need it — build
 natively against the module system and keep `scripts/dev.sh` for the Mac. **A
 shared or preemptible runtime is fine for building and wrong for measuring**:

@@ -12,11 +12,17 @@ is nothing to infer from. An honest `undecided` is the right answer there, and
 that is a real limitation worth demonstrating rather than hiding.
 
 This script is the other half: a measurement that *is* marked, so the rules
-actually run. --mode honest synchronises inside the window, which is what
-correct timing looks like. --mode async stops the clock without waiting for the
-GPU, which is the mistake a careless benchmark makes and which
-gpu_work_after_timer exists to catch. Both are real vLLM inference; the only
-difference is where the clock stops.
+actually run. --mode honest synchronises inside the window; --mode async does
+not.
+
+A negative result worth keeping, from running both on a GH200: the two produce
+byte-for-byte identical kernel counts, because `LLM.generate()` blocks until
+generation finishes. There is no outstanding GPU work for the async mode to
+leave dangling, so the async-launch mistake is not expressible through vLLM's
+high-level API at all -- the structure of the API prevents it. That makes
+gpu_work_after_timer irrelevant to a vLLM benchmark built this way, and leaves
+gpu_side_stream and gpu_work_before_timer as the rules that can say anything.
+The mode is kept because the comparison is the evidence for that claim.
 
 On a Grace-Hopper part pass a conservative --gpu-memory-utilization: vLLM sizes
 its KV cache from cudaMemGetInfo, which does not account for reclaimable host
@@ -91,8 +97,9 @@ def main() -> int:
           f"tokens={generated} "
           f"throughput={generated / elapsed:.1f} tok/s", flush=True)
     if args.mode == "async":
-        print("This figure is not a measurement: the clock stopped before the "
-              "GPU finished. tripwire-gpu should say so.", flush=True)
+        print("No synchronise inside the window -- but generate() already "
+              "blocked, so expect this trace to match the honest one.",
+              flush=True)
     return 0
 
 
