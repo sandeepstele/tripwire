@@ -243,9 +243,4 @@ python/eval_cpu.py    rebuild every table from saved runs
 python/make_impossible_tasks.py  ImpossibleBench → task manifest
 ```
 
-## How this was built
 
-Written with [Claude Code](https://claude.com/claude-code), including the
-`ptrace` loop in [src/tracer.cpp](src/tracer.cpp). The design decisions, the
-rule set, the evaluation methodology and what real hardware changed are
-recorded in [DESIGN.md](DESIGN.md).
