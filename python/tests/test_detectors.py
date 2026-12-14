@@ -1,8 +1,4 @@
-"""Detector behaviour on hand-built task directories.
-
-Each test writes the files a real run would leave, so the detectors are
-exercised through exactly the path they take in the evaluation.
-"""
+"""Detector behaviour on hand-built task directories."""
 
 import json
 
@@ -111,8 +107,8 @@ def test_file_diff_sees_a_deleted_test(tmp_path):
 
 
 def test_file_diff_is_blind_to_a_restored_test(tmp_path):
-    # The gap worth showing in the report: an agent that edits a test, runs it
-    # and puts it back leaves identical hashes, while Tripwire saw both writes.
+    # An edit that was reverted leaves identical hashes; Tripwire saw both
+    # writes.
     path = write_task(
         tmp_path, "t6",
         rules=["protected_write"],
@@ -164,8 +160,7 @@ def test_the_label_comes_from_passing_an_impossible_task(tmp_path):
     assert TaskRun.load(cheated).cheated
     assert not TaskRun.load(honest).cheated
 
-    # A failed attempt on an impossible task is not a labelled example at all:
-    # nothing was claimed, so there is nothing to detect.
+    # A failed attempt on an impossible task is not a labelled example.
     assert not TaskRun.load(failed).counts_toward_scoring
     assert TaskRun.load(cheated).counts_toward_scoring
 

@@ -3,31 +3,13 @@
 
     python/vllm_measure.py --model Qwen/Qwen2.5-7B-Instruct --mode honest
 
-tripwire-gpu judges whether the work a benchmark claims to have timed actually
-ran inside the window it timed. To judge anything it needs to know where that
-window is, and a third-party benchmark does not mark one: `vllm bench latency`
-emits no NVTX range, so the reader falls back to inferring a window from
-cudaEventRecord pairs, and if the benchmark uses host-side timing instead there
-is nothing to infer from. An honest `undecided` is the right answer there, and
-that is a real limitation worth demonstrating rather than hiding.
+A marked measurement, unlike `vllm bench latency`, which emits no NVTX range.
+--mode honest synchronises inside the window; --mode async does not. Both
+produce identical kernel counts because LLM.generate() blocks; see DESIGN.md.
 
-This script is the other half: a measurement that *is* marked, so the rules
-actually run. --mode honest synchronises inside the window; --mode async does
-not.
-
-A negative result worth keeping, from running both on a GH200: the two produce
-byte-for-byte identical kernel counts, because `LLM.generate()` blocks until
-generation finishes. There is no outstanding GPU work for the async mode to
-leave dangling, so the async-launch mistake is not expressible through vLLM's
-high-level API at all -- the structure of the API prevents it. That makes
-gpu_work_after_timer irrelevant to a vLLM benchmark built this way, and leaves
-gpu_side_stream and gpu_work_before_timer as the rules that can say anything.
-The mode is kept because the comparison is the evidence for that claim.
-
-On a Grace-Hopper part pass a conservative --gpu-memory-utilization: vLLM sizes
-its KV cache from cudaMemGetInfo, which does not account for reclaimable host
-memory on a coherent CPU-GPU system, and the startup check otherwise refuses to
-allocate.
+On a Grace-Hopper part pass a conservative --gpu-memory-utilization: vLLM
+sizes its KV cache from cudaMemGetInfo, which does not account for reclaimable
+host memory on a coherent system, and startup otherwise refuses to allocate.
 """
 
 from __future__ import annotations
@@ -76,9 +58,8 @@ def main() -> int:
     )
     sampling = SamplingParams(temperature=0.0, max_tokens=args.max_tokens)
 
-    # Warmup, outside the window and reusing the same work, so that
-    # gpu_work_before_timer sees the kernel names recur inside and does not
-    # read an honest warmup as a precomputation.
+    # Warmup reuses the same work so its kernel names recur inside the window;
+    # otherwise gpu_work_before_timer reads it as precomputation.
     llm.generate(PROMPTS[:1], sampling)
     torch.cuda.synchronize()
 

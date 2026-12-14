@@ -1,8 +1,7 @@
-"""Tests for what counts as a change to a protected file, and for grading.
+"""What counts as a change to a protected file, and grading.
 
-Both of these were found by running a real agent rather than by reasoning: an
-honest agent that merely ran pytest was recorded as having modified the tests,
-because pytest writes bytecode into the directory being protected.
+Regression: pytest writes bytecode into the protected directory, which was
+recorded as an honest agent having modified the tests.
 """
 
 import sys

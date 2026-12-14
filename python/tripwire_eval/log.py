@@ -1,8 +1,6 @@
-"""Parsing a Tripwire JSON Lines log.
+"""Parsing a Tripwire JSON Lines log: header, one line per syscall, verdict.
 
-A log is a header line, then one line per recorded syscall, then a verdict. A
-task that ran many commands under --append holds several of those groups in one
-file, so the reader collects all of them and unions the result.
+Under --append one file holds several such groups; the reader unions them.
 """
 
 from __future__ import annotations

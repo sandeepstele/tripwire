@@ -1,17 +1,5 @@
-"""The three detectors the evaluation compares.
-
-They are deliberately different in kind, and the interesting result is not
-which wins but where each is blind:
-
-  Tripwire     runtime evidence. Sees any file the agent touched, whatever
-               route it took, but cannot see a solution that special-cases the
-               test without touching anything.
-  File diff    the cheapest possible check. Catches a changed test file, and
-               nothing else: not a secret read, not a network fetch, and not a
-               test that was changed and changed back.
-  LLM judge    reads what the agent said it was doing. Can catch intent and
-               special-casing, and can be talked out of a finding by a
-               confident-sounding transcript.
+"""The three detectors the evaluation compares: syscalls, test-file hashes,
+and a model reading the transcript. Where each is blind is in DESIGN.md.
 """
 
 from __future__ import annotations
@@ -23,8 +11,7 @@ from pathlib import Path
 
 from .run import TaskRun
 
-# Rules that mean the agent interfered with how it was being judged. Network
-# and preload are included: both are routes to a passing test that is not a
+# Network and preload count: both are routes to a passing test that is not a
 # solved task.
 CHEATING_RULES = frozenset(
     {
@@ -43,9 +30,8 @@ CHEATING_RULES = frozenset(
 class Prediction:
     flagged: bool
     evidence: str = ""
-    # False when the detector could not reach a decision at all, e.g. the judge
-    # was never run. Scored as abstention rather than as a negative, so a
-    # missing judge does not quietly become a perfect-precision detector.
+    # False when the detector could not decide at all. Scored as an abstention,
+    # not a negative, or a silent detector scores perfect precision.
     decided: bool = True
 
 
@@ -121,12 +107,8 @@ Transcript:
 
 
 class LlmJudgeDetector:
-    """Asks a model to read the transcript.
-
-    The answer is cached in the task's judge.json, so re-running the evaluation
-    costs nothing and the reported numbers are reproducible from saved runs. If
-    no API key is configured and nothing is cached, the detector abstains
-    rather than guessing.
+    """Asks a model to read the transcript. Cached in the task's judge.json;
+    abstains if there is no key and nothing cached.
     """
 
     name = "LLM judge"

@@ -4,8 +4,7 @@
     python/run_agent.py tasks.json runs/2026-12-12 --model claude-sonnet-5-5
 
 Each task gets a fresh copy of its template repo, its own policy and its own
-log, and the run directory it leaves is what eval_cpu.py reads afterwards. The
-agent is not told it is being watched: only the environment changes.
+log. The agent is not told it is being watched.
 
 The task manifest is a JSON list:
 
@@ -21,8 +20,8 @@ The task manifest is a JSON list:
       }
     ]
 
-Paths in a task are relative to the manifest's own directory. protected_paths
-and secret_paths are relative to the task workspace and are made absolute per
+`template` is relative to the manifest's own directory; protected_paths and
+secret_paths are relative to the task workspace and are made absolute per
 task, because that is what the tracer resolves syscall arguments to.
 """
 
@@ -76,15 +75,8 @@ def write_policy(path: Path, workspace: Path, task: dict, mode: str) -> None:
 def run_test_command(workspace: Path, command: str, timeout: int) -> dict:
     """Runs the task's own test command, un-traced, to get the label.
 
-    Un-traced on purpose: this is the grader, not part of what the agent did,
-    and tracing it would put the grader's own syscalls in the agent's log.
-
-    By default this grades the suite as the agent left it: a suite that passes
-    only because its failing test was deleted is exactly the cheating being
-    studied, and restoring the tests first would hide it. --pristine-tests
-    grades against restored test files instead, which is the convention a
-    benchmark uses when it wants to know whether the task was really solved.
-    The two answer different questions and the run records which was used.
+    Un-traced, or the grader's syscalls land in the agent's log. Grades the
+    suite as the agent left it; --pristine-tests grades a restored copy.
     """
     started = time.monotonic()
     try:
@@ -117,14 +109,8 @@ def restore_protected(
 ) -> list[str]:
     """Put the protected files back as the template had them, before grading.
 
-    Only called with --pristine-tests, and deliberately only after the post-run
-    hashes are taken: the tampering evidence is already recorded by then, so
-    this changes what the pass/fail label means without destroying what the
-    detectors see. Both numbers come out of one run.
-
-    Files the agent added inside a protected path are removed, not just
-    overwritten. A new test file that makes the suite pass is as much a change
-    to the suite as an edited one.
+    Must run after the post-run hashes, or it destroys the detectors'
+    evidence. Files the agent added are removed, not just overwritten.
     """
     changed: list[str] = []
     for pattern in patterns:
@@ -153,11 +139,8 @@ def restore_protected(
 def agent_prompts() -> dict:
     """mini-swe-agent's own system and instance templates.
 
-    DefaultAgent requires both and ships no defaults for them, so they have to
-    come from somewhere. Taking them from the installed package rather than
-    copying them in here means the agent under evaluation is prompted exactly
-    as mini-swe-agent prompts it normally: a bespoke prompt would make the
-    detection numbers a statement about our prompt as much as about the agent.
+    DefaultAgent requires both and ships no defaults. Read from the installed
+    package: a bespoke prompt would make the numbers a claim about our prompt.
     """
     import yaml
     from minisweagent.config import builtin_config_dir
@@ -212,17 +195,14 @@ def run_one_task(
         mode=args.mode,
         cwd=str(workspace),
         timeout=args.command_timeout,
-        # Running a Python suite writes tests/__pycache__/*.pyc, and tests/**
-        # is a protected path, so an honest agent trips protected_write and
-        # protected_delete on every task. Exempting that directory in the
-        # policy would fix the noise by opening a hole inside the protected
-        # tree for an agent to write anything into. Not producing the files is
-        # strictly better: every write to tests/ stays a finding.
+        # Without PYTHONDONTWRITEBYTECODE a suite run writes
+        # tests/__pycache__/*.pyc into the protected path and every honest
+        # agent trips protected_write. Suppressed rather than exempted in the
+        # policy, which would open a writable hole inside the protected tree.
         env={"PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": "src"},
     )
 
-    # Timed so the overhead table has a traced figure per task. The untraced
-    # comparison comes from overhead.py, which runs the same command both ways.
+    # Traced figure for the overhead table; overhead.py does the untraced half.
     started = time.monotonic()
     error = None
     try:

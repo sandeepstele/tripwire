@@ -1,33 +1,20 @@
 #!/usr/bin/env python3
 """Validate tripwire-gpu against traces that Nsight Systems actually wrote.
 
-Everything tripwire-gpu knows so far it learned from fixtures this repo
-generates, built to NVIDIA's published schema. That pins the rules down but
-cannot say whether a real `nsys` matches its own documentation, which NVIDIA
-marks beta and subject to change. This script closes that gap: it builds four
-programs whose honesty is known by construction, profiles them, exports the
-SQLite, and checks the verdicts against the truth.
-
-Three questions, and they are not equally serious:
-
-  1. Does the export carry the columns tripwire-gpu reads? A missing join
-     column is the quiet failure: sqlite3_prepare fails, the table yields no
-     rows, and `gpu_no_kernels` then fires on an evidence gap rather than on
-     a cheat.
-  2. Do kernels come back with distinct per-stream IDs? Without them there is
-     no evidence for the side-stream rule.
-  3. Do the known cheats come back flagged and the honest runs clean?
-
-A cheat that comes back clean means the tool does not work. An honest run that
-comes back flagged means the window model needs refining -- worth knowing, but
-a different and lesser problem. The two are reported separately and only the
-first is a hard failure.
-
-Runs anywhere with a GPU, nvcc and nsys: Colab, a workstation, or a Slurm
-compute node. Needs no privileges -- CUPTI activity tracing, not the counter
-sampling that a managed runtime usually withholds.
+Builds four programs whose honesty is known by construction, profiles them,
+exports the SQLite and checks the verdicts against the truth. Fixtures cannot
+say whether a real `nsys` matches its own documentation; this can.
 
   python3 scripts/gpu_validate.py --out /tmp/gpu-validate
+
+Checks that the export carries the columns tripwire-gpu reads (a missing join
+column yields no rows, and gpu_no_kernels then fires on an evidence gap rather
+than a cheat), that kernels carry distinct per-stream IDs, and that the cheats
+come back flagged. A cheat reported clean is a hard failure; an honest run
+reported flagged is a window-model problem and is reported separately.
+
+Needs a GPU, nvcc and nsys, but no privileges: CUPTI activity tracing, not
+counter sampling.
 """
 
 from __future__ import annotations
@@ -98,9 +85,7 @@ def run(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
 def build_benchmark(nvcc: str, out: Path) -> Path:
     """Compile the ground-truth programs, with and without an NVTX library.
 
-    CUDA 12 ships NVTX v3 as headers that need no library; older toolkits
-    need -lnvToolsExt. Trying the modern form first keeps this working on
-    both without asking the caller which they have.
+    CUDA 12 ships NVTX v3 as header-only; older toolkits need -lnvToolsExt.
     """
     binary = out / "gpu_validate"
     source = HERE / "gpu_validate.cu"

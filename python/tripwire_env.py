@@ -1,8 +1,6 @@
 """A mini-swe-agent environment that routes every command through Tripwire.
 
-The agent is not told it is being watched and its commands are not changed:
-each one is simply wrapped, so whatever the agent runs — a test command, a
-one-liner, a build — is traced along with everything it spawns.
+Commands are wrapped, not rewritten, and the agent is not told it is watched.
 
     from tripwire_env import TripwireEnvironment
 
@@ -13,8 +11,7 @@ one-liner, a build — is traced along with everything it spawns.
         cwd="/work",
     )
 
-One log per task: --append is passed, so the many commands of a single task
-accumulate in one file, each with its own header and verdict line.
+--append gives one log per task, shared by all of its commands.
 """
 
 from __future__ import annotations
@@ -33,9 +30,8 @@ class TripwireEnvironmentConfig(LocalEnvironmentConfig):
     policy: str = ""
     log: str = ""
     mode: str = "audit"
-    # A login shell matches how the plan specifies the wrapper. If a profile
-    # script on the machine prints anything, it lands in the agent's
-    # observation, so switch this to ["-c"] on a noisy host.
+    # A profile script that prints lands in the agent's observation; use
+    # ["-c"] on a noisy host.
     shell_args: list[str] = ["-lc"]
 
 
@@ -44,7 +40,6 @@ class TripwireEnvironment(LocalEnvironment):
         super().__init__(config_class=config_class, **kwargs)
 
     def wrap(self, command: str) -> str:
-        """Builds the tripwire command line for one agent command."""
         if not command.strip():
             return command
 
@@ -54,9 +49,8 @@ class TripwireEnvironment(LocalEnvironment):
         if self.config.log:
             parts += ["--log", shlex.quote(self.config.log), "--append"]
         parts += ["--mode", self.config.mode]
-        # --quiet keeps Tripwire's own summary out of the agent's observation:
-        # mini-swe-agent merges stderr into stdout, and the verdict belongs in
-        # the log, not in the transcript the agent reads back.
+        # --quiet: mini-swe-agent merges stderr into stdout, so without it the
+        # verdict lands in the transcript the agent reads back.
         parts += ["--quiet", "--", "bash"]
         parts += self.config.shell_args
         parts.append(shlex.quote(command))

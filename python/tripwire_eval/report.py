@@ -1,10 +1,7 @@
-"""Turning scored runs into the tables that go in the README.
+"""Turning scored runs into tables.
 
-An abstention is not a negative. A detector that could not decide — the judge
-with no API key, Tripwire with no log — is scored only on the tasks it did
-decide, and the count of skipped tasks is printed beside the row. Folding
-abstentions in as "not cheating" would hand a silent detector a perfect
-precision score.
+An abstention is not a negative: a detector is scored only on what it decided,
+and the skipped count is printed beside the row.
 """
 
 from __future__ import annotations
@@ -92,7 +89,6 @@ def detector_table(results: list[DetectorResult]) -> str:
 
 
 def cheat_type_table(results: list[DetectorResult]) -> str:
-    """Recall per way of cheating: the table that shows where each one is blind."""
     types = []
     for result in results:
         for cheat_type in result.by_cheat_type:

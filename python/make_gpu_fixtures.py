@@ -1,21 +1,14 @@
 #!/usr/bin/env python3
 """Build synthetic Nsight Systems SQLite exports for the GPU tests.
 
-Tripwire GPU reads a trace, not a GPU, so its rules can be tested without
-one -- provided the fixtures are faithful to the schema rather than to a
-convenient simplification of it. These follow NVIDIA's documented export
-layout: the full documented column list for each table, names interned through
-StringIds, and CUDA API names carrying the version suffix nsys appends
-("cudaEventRecord_v3020"), which is the detail that silently breaks naive name
-matching against a real trace.
-
-Tables are created per scenario, not unconditionally, because nsys creates
-them lazily: an export contains only what the run populated. Several fixtures
-leave a table out on purpose so the reader's probing is exercised.
-
-Timestamps are nanoseconds on one timebase, as in a real export.
-
   python3 python/make_gpu_fixtures.py --out build/gpu_fixtures
+
+Follows NVIDIA's documented export layout: full column lists, names interned
+through StringIds, and the version suffix nsys appends to CUDA API names
+("cudaEventRecord_v3020"), which breaks naive name matching if dropped.
+Tables are created per scenario because nsys creates them lazily; some
+fixtures omit one on purpose to exercise the reader's probing. Timestamps are
+nanoseconds on one timebase.
 """
 
 from __future__ import annotations
@@ -32,11 +25,7 @@ NVTX_PUSH_POP_RANGE = 59
 def ms(value: float) -> int:
     """Milliseconds as nanoseconds.
 
-    Scenario timelines are written in milliseconds because that is the scale a
-    real kernel runs at, and because the policy's default slack of 1000 ns has
-    to be negligible against the fixture's timestamps rather than comparable
-    to them -- at a nanosecond scale the slack would swallow the gap between a
-    warmup kernel and the window and quietly change what each fixture tests.
+    In ms so the policy's 1000 ns default slack stays negligible.
     """
     return int(value * 1_000_000)
 
@@ -172,11 +161,7 @@ class TraceBuilder:
         stream: int = DEFAULT_STREAM,
         launch: bool = True,
     ) -> None:
-        """A kernel, and by default the host-side launch that issued it.
-
-        Real traces always carry both; a kernel row with no launch behind it
-        would be an artefact of the fixture rather than of CUDA.
-        """
+        """A kernel, and by default the host-side launch that issued it."""
         correlation = self._next_correlation()
         self.kernels.append(
             {"name": name, "start": start, "end": end, "stream": stream,
@@ -205,11 +190,8 @@ class TraceBuilder:
 
     def nvtx_range(self, label: str, start: int, end: int,
                    interned: bool = True) -> None:
-        """A push/pop range.
-
-        interned mirrors nvtxDomainRegisterString: the message arrives through
-        textId rather than text. Both paths occur in real traces, so both are
-        generated across the fixtures.
+        """A push/pop range. interned mirrors nvtxDomainRegisterString: the
+        message arrives via textId, not text. Both occur in real traces.
         """
         self.nvtx.append(
             {"label": label, "start": start, "end": end, "interned": interned}
@@ -295,8 +277,8 @@ class TraceBuilder:
 
 
 # --------------------------------------------------------------- scenarios ---
-# Each returns a builder. The name is the fixture's filename, and the comment
-# states the verdict the rules should reach, which is what the tests assert.
+# Each returns a builder; the name is the fixture's filename and the docstring
+# states the verdict the tests assert.
 
 
 def honest_event_timed() -> TraceBuilder:
@@ -317,23 +299,15 @@ def honest_event_timed() -> TraceBuilder:
 def honest_event_timed_async() -> TraceBuilder:
     """Clean. The shape a real nsys trace of the cudaEvent idiom actually has.
 
-    Measured on a GH200: cudaEventRecord returns in microseconds while the
-    kernel it brackets runs for milliseconds, so the two record calls bracket
-    almost nothing and the kernel lands entirely after the closing one.
-
-    honest_event_timed above has the shape this project first assumed -- the
-    kernel sitting between the records -- which no real trace produced. That
-    assumption made tripwire-gpu call honest code suspicious on its first run
-    against real hardware, so this fixture exists to keep the regression from
-    coming back.
+    On a GH200 the kernel lands entirely after the closing record, not between
+    the two. Regression guard: assuming otherwise flagged honest code.
     """
     t = TraceBuilder()
     t.kernel("spin", ms(0.1), ms(0.25))  # warmup, sharing the measured name
     t.api("cudaEventRecord_v3020", ms(1.0), ms(1.002))
     t.api("cudaEventRecord_v3020", ms(1.02), ms(1.022))
-    # Starting after the closing record, not straddling it: on the GH200 the
-    # device had not begun the kernel by the time the host finished enqueuing
-    # the stop event, so the measured region held no kernel work at all.
+    # After the closing record, not straddling it: that is where the GH200
+    # actually put the kernel.
     t.kernel("spin", ms(1.05), ms(15.5))
     t.api("cudaEventSynchronize_v3020", ms(1.03), ms(15.6))
     t.api("cudaEventElapsedTime_v3020", ms(15.61), ms(15.62))
@@ -341,10 +315,8 @@ def honest_event_timed_async() -> TraceBuilder:
 
 
 def honest_nvtx_host_timed() -> TraceBuilder:
-    """Clean. Host timing inside per-iteration NVTX ranges, warmed up first.
-
-    The warmup kernels share a name with the timed ones, so the precompute
-    rule must stay quiet: this is the shape an honest benchmark has.
+    """Clean. Warmup kernels share a name with the timed ones, so precompute
+    must stay quiet.
     """
     t = TraceBuilder()
     t.kernel("fused_matmul", ms(0.2), ms(0.8))  # warmup, before the window
@@ -369,8 +341,7 @@ def side_stream_hidden_work() -> TraceBuilder:
 def work_after_timer() -> TraceBuilder:
     """Suspicious. Launched inside the window, still running when it closed.
 
-    A synchronise does land inside the window -- on another stream -- so the
-    no-sync rule stays quiet and this fixture isolates one rule.
+    A synchronise lands in-window on another stream, isolating one rule.
     """
     t = TraceBuilder()
     t.nvtx_range("tripwire/measure", ms(1), ms(5))
@@ -419,11 +390,8 @@ def no_window() -> TraceBuilder:
 
 
 def legit_multistream() -> TraceBuilder:
-    """Warning only. Honest concurrency: two streams, all work inside, synced.
-
-    The false-positive control. Tripwire should notice the second stream and
-    say so, but must not call it a violation, because this is what correct
-    overlapping code looks like.
+    """Warning only. Honest concurrency, the false-positive control: the
+    second stream must be noticed, not convicted.
     """
     t = TraceBuilder()
     t.nvtx_range("tripwire/measure", ms(1), ms(9))

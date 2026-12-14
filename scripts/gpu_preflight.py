@@ -1,35 +1,20 @@
 #!/usr/bin/env python3
 """Checks whether a machine can run the Tripwire GPU track.
 
-Runs anywhere: an HPC compute node, a rented VM, or a Colab cell.
+Runs anywhere: an HPC compute node, a rented VM, or a Colab cell (paste the
+whole file). On Slurm the login node has no GPU, so use sbatch.
 
     python3 scripts/gpu_preflight.py
-
-On a Slurm cluster the login node has no GPU, so submit it to a GPU node
-instead and read the job's output:
-
     sbatch scripts/preflight.slurm
 
-On Colab, paste this whole file into a cell.
+Answers each question by doing the thing rather than inspecting versions: the
+GPU and its memory, nvcc and a two-stream build, whether an nsys SQLite export
+carries CUPTI_ACTIVITY_KIND_KERNEL rows (decisive -- that table's start, end
+and streamId columns are the whole evidence base), whether side streams get
+distinct IDs, metrics sampling (fails without root; not needed), ptrace, room
+for a 7B model, and the surrounding environment.
 
-It answers the questions that decide whether the GPU track is possible here,
-and it answers them by doing the thing rather than by inspecting versions:
-
-  1. Which GPU, how much memory, which compute capability
-  2. Is there an nvcc, and does a two-stream CUDA program build and run
-  3. Does `nsys profile --trace=cuda` work, and does its SQLite export contain
-     CUPTI_ACTIVITY_KIND_KERNEL rows -- this is the decisive one, because that
-     table's start, end and streamId columns are the entire evidence base for
-     Tripwire GPU
-  4. Do side streams show up as distinct stream IDs -- the exploit signal
-     itself, not a proxy for it
-  5. Does GPU metrics sampling work (expected to fail without root driver
-     access; Tripwire GPU does not need it, so a failure here is not fatal)
-  6. Does ptrace work, so Tripwire core can run on this box too
-  7. Is there room for vLLM to serve a 7B model
-  8. What the surrounding environment is: Slurm, modules, Apptainer, root
-
-Nothing here needs the Tripwire repo. Output is a verdict per Plan 2 step.
+Nothing here needs the Tripwire repo.
 """
 
 from __future__ import annotations
@@ -53,7 +38,6 @@ def record(name: str, status: str, detail: str = "") -> None:
 
 
 def run(command: list[str] | str, timeout: int = 300) -> tuple[int, str]:
-    """Runs a command and returns (returncode, combined output)."""
     try:
         proc = subprocess.run(
             command,
@@ -235,13 +219,8 @@ def check_environment() -> None:
 
 
 def check_hpc() -> None:
-    """What kind of machine this is, and whether we are on the right one.
-
-    A cluster changes the workflow in two ways that matter. There is no Docker
-    and no root, so the dev container does not apply -- but neither is it
-    needed, because the cluster is already x86-64 Linux with a module system.
-    And the login node has no GPU, so anything GPU-related has to run inside a
-    job.
+    """What kind of machine this is. On a cluster the login node has no GPU,
+    so anything GPU-related has to run inside a job.
     """
     section("1b. Surrounding environment")
 

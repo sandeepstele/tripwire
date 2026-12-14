@@ -4,10 +4,7 @@
     python/overhead.py --repeat 5 -- pytest -q
     python/overhead.py --microbench
 
-Two numbers matter and they are very different. An ordinary task spends most of
-its time computing, so the cost of stopping at each syscall is diluted. A
-syscall-heavy workload has nowhere to hide, and is the honest worst case to
-report alongside it.
+--microbench is the syscall-heavy worst case; a compute-bound task pays less.
 """
 
 from __future__ import annotations

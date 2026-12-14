@@ -1,9 +1,4 @@
-"""The NVTX marker has to be invisible when NVTX is absent.
-
-The point of the helper is that one benchmark script runs both profiled and
-unprofiled with no conditionals around the timed region, so the degenerate
-path matters as much as the working one.
-"""
+"""The NVTX marker has to be invisible when NVTX is absent."""
 
 from __future__ import annotations
 
@@ -48,8 +43,7 @@ def test_pushes_the_default_range(monkeypatch):
 
 
 def test_per_iteration_labels_keep_the_prefix(monkeypatch):
-    # tripwire-gpu unions ranges whose label is the configured one followed by
-    # a space, so the separator is load-bearing, not cosmetic.
+    # tripwire-gpu unions ranges labelled `label` or `label` plus a space.
     pushed, _ = _recording(monkeypatch)
     with measure_iteration(3):
         pass
@@ -58,8 +52,7 @@ def test_per_iteration_labels_keep_the_prefix(monkeypatch):
 
 
 def test_range_is_popped_even_when_the_body_raises(monkeypatch):
-    # An unterminated range has no end timestamp, and tripwire-gpu discards
-    # those, so a failed benchmark would silently lose its window.
+    # tripwire-gpu discards unterminated ranges, losing the window.
     pushed, popped = _recording(monkeypatch)
     with pytest.raises(RuntimeError):
         with measure():
@@ -69,7 +62,6 @@ def test_range_is_popped_even_when_the_body_raises(monkeypatch):
 
 
 def test_default_range_matches_the_cpp_policy_default():
-    # src/gpu/gpu_policy.h carries the same string; if one moves the window
-    # detection silently stops finding anything.
+    # Must match src/gpu/gpu_policy.h.
     header = open("src/gpu/gpu_policy.h", encoding="utf-8").read()
     assert f'measure_range = "{DEFAULT_RANGE}"' in header

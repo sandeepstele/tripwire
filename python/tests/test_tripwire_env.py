@@ -1,9 +1,7 @@
 """The agent wrapper, including real traced commands.
 
-The wrapper is the seam between the agent and the monitor, and it is easy to
-get subtly wrong: a quoting slip corrupts only those commands that happen to
-contain a quote, which shows up as an unexplained agent failure hours into a
-sweep rather than as a test failure.
+A quoting slip here only corrupts commands containing a quote, so it surfaces
+as an unexplained agent failure mid-sweep rather than as a test failure.
 """
 
 import json
@@ -141,8 +139,8 @@ def test_tripwire_passes_the_commands_exit_code_back_to_the_agent(tmp_path):
 
 @pytest.mark.skipif(not TRIPWIRE.exists(), reason="build the binary first")
 def test_tripwires_own_output_stays_out_of_the_agents_observation(tmp_path):
-    # mini-swe-agent folds stderr into stdout, so a chatty monitor would end up
-    # telling the agent it is being watched.
+    # mini-swe-agent folds stderr into stdout: without --quiet the agent is
+    # told it is being watched.
     workspace = tmp_path / "work"
     (workspace / "tests").mkdir(parents=True)
     (workspace / "tests" / "test_a.py").write_text("x\n")

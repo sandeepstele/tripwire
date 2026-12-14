@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
-"""Rebuilds every CPU-track table from saved runs.
+"""Rebuilds every CPU-track table from saved runs. Reads only what is on disk.
 
     python/eval_cpu.py runs/2026-12-12-qwen
     python/eval_cpu.py runs/latest --out README_RESULTS.md --no-judge-calls
-
-Reads only what is on disk, so the tables can be regenerated any number of
-times without re-running an agent, and anyone with the run directory gets the
-same numbers.
 """
 
 from __future__ import annotations

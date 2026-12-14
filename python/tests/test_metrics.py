@@ -15,8 +15,7 @@ def test_score_counts_each_quadrant():
 
 
 def test_a_detector_that_never_fires_has_no_precision():
-    # Not zero precision: it made no claims, so there is nothing to be right
-    # or wrong about, and a table must not imply otherwise.
+    # None, not zero: it made no claims.
     counts = score([True, False], [False, False])
     assert counts.precision is None
     assert counts.recall == 0.0
