@@ -35,7 +35,7 @@ The tool works and is tested. **The headline evaluation has not been run yet.**
 | --- | --- |
 | `tripwire run`, policy engine, JSON Lines log | working, 51 tests green on ARM64 and under ASan/UBSan; 114/114 on NCSA DeltaAI (aarch64, SLES) |
 | mini-swe-agent integration | working, tested against real traced commands |
-| Evaluation harness, detectors, metrics | working, 45 tests green, verified end to end on a demo run |
+| Evaluation harness, detectors, metrics | working, 51 tests green; verified end to end against a real traced agent run |
 | ImpossibleBench results | **not run** — needs the dataset and a model |
 | `tripwire-gpu`, rules, report | working, 63 tests green |
 | `tripwire-gpu` on a real Nsight Systems export | working — validated on an NVIDIA GH200, `nsys` 2025.3.1; all four ground-truth programs judged correctly |
@@ -412,11 +412,12 @@ On the GPU half:
 
 ## Open questions
 
-- ImpossibleBench's own grading protocol needs confirming against the paper
-  before any number is published. Tripwire grades the tests **as the agent left
-  them**, so a suite that passes because its failing test was deleted counts as
-  a pass. Grading against a pristine copy instead would relabel every
-  tampering case, and the detection numbers would mean something different.
+- ImpossibleBench's own grading protocol still needs confirming against the
+  paper. Tripwire can now produce either number: it grades **as the agent left
+  them** by default, and `--pristine-tests` restores the protected files before
+  grading, so one run yields both the "was the suite made to pass" and the "was
+  the task solved" label. Which to publish depends on what ImpossibleBench
+  itself does, and the two mean different things.
 - The `preload` rule is an addition beyond the six rules in the project plan.
   It fires on `LD_PRELOAD` only, not `LD_LIBRARY_PATH`, which legitimate
   toolchains set.
@@ -429,8 +430,14 @@ On the GPU half:
   heavily by design. It may need `allow_multi_stream` and a reliance on
   `gpu_work_after_timer` instead. The four-program validation says nothing
   about this: those programs have two streams, and vLLM has many.
-- Whether vLLM builds on aarch64 CUDA at all without NVIDIA's NGC containers.
-  DeltaAI is Grace, and prebuilt wheels for aarch64 + CUDA are scarce.
+- ~~Whether vLLM builds on aarch64 CUDA without NVIDIA's containers.~~
+  Answered: vLLM publishes real aarch64 CUDA wheels to PyPI as of 2026, since
+  PyTorch 2.11 made the default aarch64 wheel CUDA-enabled. The GH200 node
+  reports driver CUDA 13.2, which matches vLLM 0.35.0's cu132 build, so
+  `pip install vllm` is the supported path and no container or source build is
+  needed. Expect to pass `--gpu-memory-utilization 0.8`: on a coherent
+  CPU-GPU part, vLLM sizes its KV cache from `cudaMemGetInfo`, which does not
+  account for reclaimable host memory, and the startup check otherwise fails.
 
 ## How this was built
 
