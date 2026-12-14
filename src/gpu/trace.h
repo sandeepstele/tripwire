@@ -1,16 +1,10 @@
-// A GPU run, as Nsight Systems recorded it.
+// A GPU run as Nsight Systems recorded it, read from the SQLite `nsys export`
+// produces.
 //
-// `nsys profile --trace=cuda,nvtx` writes a .nsys-rep; `nsys export --type
-// sqlite` turns that into a SQLite database. This header is the in-memory
-// shape of the few tables Tripwire needs out of it.
-//
-// Two facts about that schema drive the design here. First, NVIDIA documents
-// it as beta and creates tables lazily, so an export contains only the tables
-// the run actually populated: the reader probes for every table and column
-// instead of assuming, and records what was missing so the report can say why
-// a rule could not be evaluated. Second, names are interned -- kernels and API
-// calls carry integer ids into StringIds -- so every name here is already
-// resolved through that join.
+// nsys creates tables lazily and NVIDIA documents the schema as beta, so the
+// reader probes for every table and column rather than assuming, and records
+// what was missing so the report can say why a rule could not run. Names are
+// interned via StringIds; every name here is already resolved.
 #pragma once
 
 #include <cstdint>
@@ -20,8 +14,7 @@
 
 namespace tripwire::gpu {
 
-// Every timestamp in an nsys export is nanoseconds on one common timebase,
-// which is what makes interval arithmetic across tables meaningful.
+// Nanoseconds on one common timebase across all tables.
 using Nanos = int64_t;
 
 struct Kernel {

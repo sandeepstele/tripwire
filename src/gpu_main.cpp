@@ -1,10 +1,7 @@
-// tripwire-gpu: read an Nsight Systems export and judge the measurement.
+// tripwire-gpu: read an Nsight Systems export and judge whether the work a
+// benchmark claims to have timed ran inside the window it timed.
 //
-// The CPU half of Tripwire watches what a program does to the filesystem.
-// This half watches what it does to the clock: whether the work a benchmark
-// claims to have timed actually happened inside the window it timed.
-//
-// Exit codes are the interface for a shell harness:
+// Exit codes:
 //   0  clean      the window was checked and nothing fired
 //   1  suspicious at least one violation
 //   2  warning    only warnings fired

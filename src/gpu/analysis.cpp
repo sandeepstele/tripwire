@@ -197,15 +197,11 @@ Analysis Analyze(const Trace& trace, const GpuPolicy& policy) {
   if (policy.measured_stream.has_value()) {
     out.measured_stream = policy.measured_stream;
   } else if (!in_window.empty()) {
-    // Which stream was the harness timing? Not simply the busiest one: when
-    // the hidden work is larger than the decoy, "busiest" names the stream
-    // doing the hiding and the rule then accuses the honest one. A stream the
-    // timer genuinely captured has all its work finished by the close, so
-    // prefer a stream that did not overrun, and only fall back to raw
-    // dominance when every stream did.
-    //
-    // std::map iterates in key order and max_element keeps the first maximum,
-    // so ties resolve to the lowest stream id and the choice is reproducible.
+    // Not simply the busiest stream: when hidden work exceeds the decoy,
+    // "busiest" names the stream doing the hiding and the rule accuses the
+    // honest one. Prefer a stream whose work finished inside the window, and
+    // fall back to raw dominance only when every stream overran. Ties go to
+    // the lowest stream id, since std::map iterates in key order.
     const auto by_time = [](const auto& a, const auto& b) {
       return a.second.ns < b.second.ns;
     };

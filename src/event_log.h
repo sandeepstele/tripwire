@@ -1,12 +1,10 @@
 // The JSON Lines trace and the verdict that closes it.
 //
-// Layout of a log file:
-//   line 1   a header: tool version, architecture, mode, policy, command
+//   line 1   header: tool version, architecture, mode, policy, command
 //   line 2+  one event per line, in the order the kernel reported them
-//   last     the verdict: clean or suspicious, which rules fired, totals
+//   last     verdict: clean or suspicious, which rules fired, totals
 //
-// One object per line keeps the file streamable: a long agent run can be
-// inspected with jq or tailed while it happens, and a truncated log is still
+// One object per line so the log is streamable and a truncated file is still
 // readable up to the last complete line.
 #pragma once
 

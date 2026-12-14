@@ -1,8 +1,6 @@
-// Per-CPU access to a traced process's syscall registers.
-//
-// Everything above this header is architecture-neutral: the tracer asks for
-// "the syscall number" and "argument 3" and does not care that x86-64 keeps
-// them in orig_rax/rdx and ARM64 in regs[8]/regs[2].
+// Per-architecture access to a traced process's syscall registers, so the
+// tracer above can ask for "argument 3" without knowing it lives in rdx on
+// x86-64 and regs[2] on ARM64.
 #pragma once
 
 #include <sys/types.h>

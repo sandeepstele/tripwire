@@ -1,14 +1,12 @@
-// The GPU report: JSON Lines, in the same spirit as the syscall log.
+// The GPU report: JSON Lines, like the syscall log.
 //
-//   line 1   a header: tool version, trace, schema version, policy, window
-//   then     one finding per line, violations first
-//   then     one abstention per line, each with the reason it could not be
-//            evaluated
-//   last     the verdict and the run's statistics
+//   line 1   header: tool version, trace, schema version, policy, window
+//   then     findings, violations first
+//   then     abstentions, each with its reason
+//   last     verdict and statistics
 //
-// Unlike the syscall log each line carries an explicit "type", because this
-// report has four kinds of line rather than three and a reader should not
-// have to infer which is which from the fields that happen to be present.
+// Each line carries an explicit "type": four kinds of line here, too many to
+// infer from which fields happen to be present.
 #pragma once
 
 #include <cstdio>

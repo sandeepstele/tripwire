@@ -1,10 +1,7 @@
-// Builders for hand-made GPU traces, so a rule test reads as a timeline
-// rather than as struct initialisation.
-//
-// These construct the in-memory Trace directly, bypassing SQLite: the rules
-// are pure functions of a trace, and testing them without a database keeps a
-// failure pointing at the rule rather than at the reader. The reader has its
-// own tests, over real SQLite files, in tests/integration.
+// Builders for hand-made GPU traces, so a rule test reads as a timeline.
+// These build the in-memory Trace directly, bypassing SQLite, so a failure
+// points at the rule rather than the reader; the reader is covered over real
+// SQLite files in tests/integration.
 #pragma once
 
 #include <string>

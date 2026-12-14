@@ -1,16 +1,13 @@
-// The table of syscalls Tripwire cares about.
+// The syscalls Tripwire watches.
 //
-// Syscall numbers differ between x86-64 and ARM64, and ARM64 dropped the
-// non-*at forms entirely: there is no SYS_open, SYS_unlink or SYS_rename
-// there, only openat, unlinkat and renameat. The table is therefore built from
-// SYS_* constants behind #ifdef, so each architecture registers exactly the
-// calls its kernel can deliver.
+// Numbers differ between x86-64 and ARM64, and ARM64 has no SYS_open,
+// SYS_unlink or SYS_rename at all -- only the *at forms. The table is built
+// from SYS_* constants behind #ifdef for that reason.
 #pragma once
 
 namespace tripwire {
 
-// What a syscall does, in the terms the policy engine reasons about. The
-// argument positions that matter are documented per entry in syscalls.cpp.
+// Argument positions are documented per entry in syscalls.cpp.
 enum class SyscallKind {
   kOther,
   kOpen,          // open(path, flags, mode)
@@ -44,8 +41,7 @@ struct SyscallInfo {
   SyscallKind kind;
 };
 
-// Returns nullptr for every syscall Tripwire does not watch, which is the
-// overwhelming majority of them and the reason a trace stays small.
+// nullptr for anything not in the table.
 const SyscallInfo* LookupSyscall(long nr);
 
 }  // namespace tripwire

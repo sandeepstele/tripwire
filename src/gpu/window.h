@@ -1,17 +1,10 @@
-// The stretch of time a benchmark believes it is measuring.
+// The interval a benchmark believes it is measuring. Every GPU rule is a
+// statement about work falling outside it.
 //
-// Every GPU rule in Tripwire is a statement about work that falls outside
-// this interval, so getting it right, and being honest about how confidently
-// it was found, matters more than any individual rule. There are two sources,
-// and the report always says which one was used:
-//
-//   NVTX   the harness pushed a named range around its timed region. Exact.
-//   events the window is inferred from cudaEventRecord calls, the standard
-//          CUDA timing idiom. Works on an uncooperative harness, but a run
-//          that records events for other reasons will mislead it.
-//
-// When neither is available there is no window, and every rule that depends
-// on one abstains rather than guessing. An abstention is not a clean verdict.
+// Two sources, and the report says which was used: an NVTX range the harness
+// pushed (exact), or cudaEventRecord calls (inferred, and misled by a run that
+// records events for other reasons). With neither, rules abstain rather than
+// guess -- an abstention is not a clean verdict.
 #pragma once
 
 #include <string>
@@ -21,8 +14,7 @@
 
 namespace tripwire::gpu {
 
-// NVTX_EVENTS.eventType values for the two range flavours. Marks (34) have no
-// end and so cannot bracket anything.
+// NVTX_EVENTS.eventType. Marks (34) have no end, so cannot bracket anything.
 inline constexpr int64_t kNvtxPushPopRange = 59;
 inline constexpr int64_t kNvtxStartEndRange = 60;
 

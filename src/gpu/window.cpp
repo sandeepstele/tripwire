@@ -86,23 +86,16 @@ Window FindWindow(const Trace& trace, const GpuPolicy& policy) {
                       " cudaEventRecord call(s); no \"" + policy.measure_range +
                       "\" NVTX range in the trace";
 
-      // The record calls bracket when the two events were *enqueued*, not when
-      // they completed on the device. cudaEventRecord returns immediately, so
-      // in the textbook idiom the kernel is still executing when the closing
-      // record returns. On a real GH200 trace the entire kernel landed after
-      // this window, and honest code read as an empty measured region.
+      // The record calls bracket when the events were enqueued, not when they
+      // completed: cudaEventRecord returns immediately, and on a GH200 trace
+      // the whole kernel landed after this window. What the events measure is
+      // the gap between their device-side completions, which is not readable
+      // until something waits for the stop event, so extend to the end of that
+      // wait.
       //
-      // What the events actually measure is the interval between their
-      // device-side completions, and that is not readable until something
-      // waits for the stop event. The end of that wait is the tightest upper
-      // bound on the device-side close that the RUNTIME table offers, so the
-      // window is extended to it.
-      //
-      // This excuses no cheat. Work a synchronise waited for was genuinely
-      // captured by the timer; work on another stream is still answerable to
-      // gpu_side_stream, since a synchronise on the timed stream does not
-      // wait for it and the events never measured it; and an async launch with
-      // no synchronise at all leaves the window unextended and still spills.
+      // This excuses no cheat: work a synchronise waited for was genuinely
+      // timed, work on another stream still answers to gpu_side_stream, and an
+      // async launch with no synchronise leaves the window unextended.
       const ApiCall* read = nullptr;
       for (const ApiCall& call : trace.api_calls) {
         if (BaseApiName(call.name) == "cudaEventElapsedTime") {

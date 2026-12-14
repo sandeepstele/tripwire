@@ -1,9 +1,5 @@
-// What counts as cheating, and what to do about it.
-//
-// The policy is data, not code: a JSON file names the paths that must not
-// change and the paths that must not be read, and the engine judges each event
-// against it. Keeping it declarative is what lets the evaluation run the same
-// binary over many task repos.
+// Policy: the paths that must not change or be read, loaded from JSON so one
+// binary can run over many task repos.
 #pragma once
 
 #include <string>
@@ -33,9 +29,7 @@ class Policy {
   bool allow_self_trace = false;
   bool allow_preload = false;
 
-  // Parses a policy document. On failure returns false and puts a message
-  // naming the offending key in *error; an unknown key is an error, because a
-  // typo that silently disables a rule is worse than a loud refusal to start.
+  // An unknown key is an error: a typo must not silently disable a rule.
   static bool FromJson(const std::string& text, Policy* out,
                        std::string* error);
   static bool FromFile(const std::string& path, Policy* out,
@@ -48,8 +42,7 @@ class Policy {
   bool Judge(Event& ev) const;
 };
 
-// Exposed for its own unit tests: path matching is where a monitor like this
-// is most likely to be quietly wrong.
+// Exposed for unit tests.
 bool GlobMatch(const std::string& pattern, const std::string& path);
 
 }  // namespace tripwire

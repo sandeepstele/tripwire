@@ -1,9 +1,6 @@
-// One thing the traced program did, as Tripwire records it.
-//
-// The tracer fills this in from registers and process memory, the policy
-// engine stamps it with a rule if it breaks one, and the event log serialises
-// it. Fields are optional because what is knowable differs per syscall: a
-// write() has a byte count and no flags, an openat() the reverse.
+// One thing the traced program did. Fields are optional because what is
+// knowable differs per syscall: write() has a byte count and no flags,
+// openat() the reverse.
 #pragma once
 
 #include <sys/types.h>

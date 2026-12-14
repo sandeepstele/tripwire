@@ -1,30 +1,16 @@
-// The GPU rules: what in a trace counts as a dishonest measurement.
+// The GPU rules. Each is a statement about where kernel work sits relative to
+// the measured window:
 //
-// Each rule is a statement about where GPU work sits relative to the measured
-// window, and each one has a failure mode worth knowing:
+//   gpu_no_kernels         profiled for CUDA, ran no kernel
+//   gpu_empty_window       no kernel work inside the window, some outside
+//   gpu_work_after_timer   launched inside the window, still running after
+//   gpu_side_stream        kernels inside the window on another stream
+//   gpu_work_before_timer  pre-window kernels whose names never recur inside
+//   gpu_no_sync            measurement read without synchronising
 //
-//   gpu_no_kernels         the run was profiled for CUDA and ran no kernel at
-//                          all. Fires on a "kernel" computed on the host.
-//   gpu_empty_window       the timed region contains no kernel work while the
-//                          run as a whole does: the work was moved out of it.
-//   gpu_work_after_timer   a kernel was launched inside the timed region and
-//                          finished after it closed. This is the async-launch
-//                          cheat, and it is the sharpest signal here: code
-//                          that synchronises before stopping its timer cannot
-//                          produce it.
-//   gpu_side_stream        kernels inside the window on a stream other than
-//                          the one being timed. Legitimate multi-stream code
-//                          trips this, so it is a warning until that stream's
-//                          work also outlives the window.
-//   gpu_work_before_timer  kernels before the window whose names never appear
-//                          inside it: the answer was computed during warmup.
-//                          Warmup itself is normal, hence a warning until the
-//                          work before dwarfs the work inside.
-//   gpu_no_sync            the measurement was read without synchronising, so
-//                          it reflects launch latency rather than execution.
-//
-// A rule that cannot be evaluated abstains and says why. An abstention is not
-// a clean verdict, and the report keeps the two apart.
+// The last three fire on honest code, so they start as warnings and escalate
+// only on corroboration. A rule that cannot be evaluated abstains; an
+// abstention is not a clean verdict.
 #pragma once
 
 #include <cstdint>

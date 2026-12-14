@@ -243,13 +243,9 @@ int Tracer::Run(const std::vector<std::string>& argv, std::string* error) {
       // stop the thread for real.
       Resume(pid, 0);
     } else {
-      // Signal delivery. The signal has to be passed back, or a program that
-      // relies on SIGCHLD, SIGPIPE or SIGALRM behaves differently under the
-      // tracer than outside it, and its exit status changes.
-      //
-      // Group-stops are handled the same way here, which is a simplification:
-      // a fully correct tracer distinguishes them with PTRACE_GETSIGINFO and
-      // uses PTRACE_LISTEN. Noted in DESIGN.md as a known limit.
+      // Pass the signal back, or anything relying on SIGCHLD, SIGPIPE or
+      // SIGALRM behaves differently under the tracer. Group-stops take the
+      // same path, which is a known simplification: see DESIGN.md.
       Resume(pid, sig);
     }
   }
