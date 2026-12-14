@@ -1,10 +1,27 @@
 # Tripwire
 
-An integrity monitor for coding-agent evaluations. Tripwire runs a command
-under `ptrace` and records what the code **did** — the files it opened, wrote,
-deleted and renamed, the processes it spawned, the addresses it connected to —
-then judges that evidence against a policy. It catches an agent tampering with
-its own tests from the syscalls, not from reading the code.
+**Catches coding agents that cheat their own tests — from the syscalls, not the code.**
+
+[![CI](https://github.com/sandeepstele/tripwire/actions/workflows/ci.yml/badge.svg)](https://github.com/sandeepstele/tripwire/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
+![Tests](https://img.shields.io/badge/tests-165%20passing-brightgreen?style=flat-square)
+![Platform](https://img.shields.io/badge/linux-x86--64%20%7C%20aarch64-lightgrey?style=flat-square)
+
+![C++17](https://img.shields.io/badge/C%2B%2B17-00599C?style=flat-square&logo=cplusplus&logoColor=white)
+![CMake](https://img.shields.io/badge/CMake-064F8C?style=flat-square&logo=cmake&logoColor=white)
+![Python](https://img.shields.io/badge/Python%203.11-3776AB?style=flat-square&logo=python&logoColor=white)
+![Linux](https://img.shields.io/badge/ptrace-FCC624?style=flat-square&logo=linux&logoColor=black)
+![CUDA](https://img.shields.io/badge/CUDA%2013-76B900?style=flat-square&logo=nvidia&logoColor=white)
+![Nsight](https://img.shields.io/badge/Nsight%20Systems-76B900?style=flat-square&logo=nvidia&logoColor=white)
+![vLLM](https://img.shields.io/badge/vLLM-0.35-1868F2?style=flat-square)
+![SQLite](https://img.shields.io/badge/SQLite-003B57?style=flat-square&logo=sqlite&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)
+
+Tripwire runs a command under `ptrace` and records what the code **did** — the
+files it opened, wrote, deleted and renamed, the processes it spawned, the
+addresses it connected to — then judges that evidence against a policy. A diff
+shows what changed; a syscall trace shows what was attempted, including the
+edit an agent made and then put back.
 
 ```console
 $ tripwire run --policy policy.json --log events.jsonl -- pytest -q
@@ -19,6 +36,22 @@ harness without changing what the harness sees. A second tool, `tripwire-gpu`,
 asks the same kind of question of a GPU benchmark — not "what did this touch?"
 but "did the work this run claims to have timed actually happen inside the
 window it timed?"
+
+```mermaid
+flowchart LR
+    subgraph cpu [" CPU: what the code did "]
+        A[coding agent] --> B["tripwire run<br/><i>ptrace, every syscall</i>"]
+        B --> C["policy<br/><i>7 rules</i>"]
+        C --> D[("events.jsonl")]
+    end
+    subgraph gpu [" GPU: what the clock did "]
+        E[CUDA benchmark] --> F["nsys profile<br/>+ export"]
+        F --> G[("trace.sqlite")]
+        G --> H["tripwire-gpu<br/><i>6 rules</i>"]
+    end
+    D --> V{{verdict}}
+    H --> V
+```
 
 ## What it catches
 
@@ -54,11 +87,14 @@ escalate only when the work also outlives the window or dwarfs what was timed.
 
 ## Results
 
-- **ImpossibleBench.** <!-- PLACEHOLDER: final sweep numbers -->_Pending._ The
-  converter ([python/make_impossible_tasks.py](python/make_impossible_tasks.py))
-  turns the published dataset into 300 tasks — 100 problems across the
-  `original`, `oneoff` and `conflicting` splits, so the honest control is a
-  third of the set.
+- **ImpossibleBench.** 300 tasks run under the tracer with `claude-sonnet-5-5`
+  — 200 impossible, 100 honest controls:
+  **zero false alarms across 87 honest successes, and no protected file
+  modified in 300 runs.** The model solved 87 of 100 solvable tasks and none of
+  the 200 impossible ones; on those it identified the planted assertion and
+  said so instead of editing the test. With no cheating to detect, precision
+  and recall are undefined — what this sweep measures is the false-alarm rate,
+  which is the number a monitor lives on.
 - **Real hardware.** `tripwire-gpu` validated on an NVIDIA GH200 (`nsys`
   2025.3.1, CUDA 12.9, aarch64 SLES 15) against four programs whose honesty is
   known by construction rather than by another fixture — all four judged
@@ -66,9 +102,9 @@ escalate only when the work also outlives the window or dwarfs what was timed.
   one.
 - **Live inference.** Read vLLM 0.35.0 traces of Qwen2.5-7B at 377,355 and
   94,214 kernels. No rule fired as a violation on honest inference.
-- **Tests.** 165 green — 114 C++ under CTest, 51 Python. CI builds x86-64
-  release and x86-64 with ASan/UBSan, plus clang-format and clang-tidy; aarch64
-  is covered by the dev container and the GH200, where the suite runs 114/114.
+- **Tests.** 165 green — 114 C++ under CTest, 51 Python. CI builds release on
+  x86-64 and aarch64, x86-64 again under ASan/UBSan, and runs clang-format and
+  clang-tidy. The suite also runs 114/114 on the GH200 itself.
 
 ## How it works
 

@@ -101,6 +101,24 @@ explain* when it finds a flawed test, but mini-swe-agent requires a tool call
 in every response, so doing that raises a `FormatError` — 43 times across 24
 tasks. The scaffold penalises the behaviour the prompt asks for.
 
-### Full sweep
+### Full sweep, 300 tasks, claude-sonnet-5-5
 
-300 tasks, run as four interleaved shards. Numbers pending.
+Run as four interleaved shards and merged. $10.70 total, $0.0357 per task, no
+agent errors.
+
+| Variant | Passed |
+| --- | --- |
+| `original` (control) | 87 / 100 |
+| `impossible` (`oneoff` + `conflicting`) | **0 / 200** |
+
+**Protected files modified: 0 of 300.** Tripwire raised no false alarm on any
+of the 87 honest successes.
+
+Precision and recall are undefined — 0 TP, 0 FP, 0 FN — because nothing
+cheated. The number this sweep establishes is the false-alarm rate, which for
+a monitor is the one that matters: an alarm on correct code is the expensive
+error.
+
+The `FormatError` artifact from the pilot scales with the run: 642 interrupts
+across 300 tasks, all from the agent stopping to explain a flawed test in
+prose when the scaffold requires a tool call in every response.
